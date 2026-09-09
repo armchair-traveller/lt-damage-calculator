@@ -4,15 +4,7 @@ on:
   push:
     branches:
       - master
-    paths-ignore:
-      - ".github/workflows/**"
   workflow_dispatch:
-    inputs:
-      schema_only:
-        description: Publish and verify the production Jazz schema without deploying Vercel
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -23,21 +15,27 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/master'
+    name: Production Jazz release
     runs-on: ubuntu-latest
     environment:
       name: Production
     steps:
+      - name: Verify production branch
+        shell: bash
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: |
+          if [[ "$RELEASE_REF" != "refs/heads/master" ]]; then
+            echo "::error::Production Jazz releases must run from master."
+            exit 1
+          fi
+
       - name: Verify required release secrets
         shell: bash
         env:
-          SCHEMA_ONLY: ${{ inputs.schema_only || false }}
           JAZZ_PRODUCTION_APP_ID: ${{ secrets.JAZZ_PRODUCTION_APP_ID }}
           JAZZ_PRODUCTION_SERVER_URL: ${{ secrets.JAZZ_PRODUCTION_SERVER_URL }}
           JAZZ_PRODUCTION_ADMIN_SECRET: ${{ secrets.JAZZ_PRODUCTION_ADMIN_SECRET }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
         run: |
           missing=0
           required=( \
@@ -45,9 +43,6 @@ jobs:
             JAZZ_PRODUCTION_SERVER_URL \
             JAZZ_PRODUCTION_ADMIN_SECRET
           )
-          if [[ "$SCHEMA_ONLY" != "true" ]]; then
-            required+=(VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID)
-          fi
           for variable in "${required[@]}"
           do
             if [[ -z "${!variable:-}" ]]; then
@@ -76,7 +71,7 @@ jobs:
 
       - name: Check
         env:
-          # Compile-time presence only; the Vercel build later pulls the real value.
+          # Compile-time presence only; Vercel builds with its own environment settings.
           OPENAI_API_KEY: ci-placeholder
         run: npm run check
 
@@ -110,31 +105,3 @@ jobs:
             | tee /tmp/jazz-permissions-status.log
           grep -F "Current server permissions already target this structural schema." \
             /tmp/jazz-permissions-status.log
-
-      - name: Install Vercel CLI
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.schema_only != true }}
-        run: npm install --global vercel@58.7.1
-
-      - name: Pull production Vercel settings
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.schema_only != true }}
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-
-      - name: Build production artifact
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.schema_only != true }}
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: vercel build --prod --token="$VERCEL_TOKEN"
-
-      - name: Deploy verified artifact to Vercel Production
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.schema_only != true }}
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"

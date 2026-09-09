@@ -28,7 +28,7 @@ Configure the Vercel environments as follows:
 
 `JAZZ_ADMIN_SECRET` is a schema-release credential, not an application runtime credential. Keep it
 only on a trusted release workstation or in a protected GitHub environment. Publish schema and
-permissions to the matching Jazz app before deploying application code:
+permissions to the matching Jazz app before new application code serves production users:
 
 ```sh
 npm run jazz:validate
@@ -48,23 +48,37 @@ Jazz server and publishes schema changes automatically.
 
 ### Production releases
 
-Production releases run through `.github/workflows/production-release.yml`. Create a GitHub
-environment named `Production`, restrict it to the `master` branch, and optionally require reviewer approval.
-Add these secrets to that protected environment:
+Vercel's GitHub integration automatically builds every push to the `master` production branch.
+In the Vercel project's Deployment Checks settings, require the GitHub Actions job
+**Production Jazz release** and keep automatic production domain assignment enabled. This check
+must pass for the same commit before Vercel promotes its build to the production domains. Keep
+the check configured when changing the workflow; removing it would allow a build to go live before
+its Jazz schema is ready.
+
+The required job runs through `.github/workflows/production-release.yml` on every `master` push,
+including workflow-only changes. Create a GitHub environment named `Production`, restrict it to
+the `master` branch, and add these secrets to that protected environment:
 
 - `JAZZ_PRODUCTION_APP_ID`
 - `JAZZ_PRODUCTION_SERVER_URL`
 - `JAZZ_PRODUCTION_ADMIN_SECRET`
-- `VERCEL_TOKEN`
-- `VERCEL_ORG_ID`
-- `VERCEL_PROJECT_ID`
 
-The workflow refuses to run if any required secret is empty. It validates and tests the selected
-`master` commit, builds that exact checkout with the Vercel Production settings, deploys its Jazz
-schema and permissions, and only then deploys the prebuilt artifact to Vercel Production. The
-`git.deploymentEnabled.master` setting in `vercel.json` prevents an ordinary push from bypassing
-this order while leaving Preview branch deployments automatic. A push to `master` runs
-**Production release** automatically; `workflow_dispatch` is available for a manual retry.
+The workflow refuses to run from another branch or with an empty required secret. It validates
+and tests the selected commit, publishes its Jazz schema and permissions, and verifies the server's
+permission head. Releases are serialized so two jobs cannot publish Jazz changes at once. Vercel
+builds in parallel using its own environment settings; compilation does not require the new Jazz
+schema. GitHub does not build or deploy a Vercel artifact, and no Vercel API token is required.
+
+The current production app remains live while the check and Vercel build run. Jazz schema and
+permission changes must therefore remain compatible with that app, including if a later build
+fails. For incompatible changes, use separate releases to introduce the compatible schema, move
+the app to it, and then remove old behavior.
+
+To retry a failed Jazz release, rerun the failed **Production release** workflow for its original
+commit. `workflow_dispatch` on `master` is also available to publish and verify the current branch
+head. Vercel promotes a waiting deployment automatically once its required check passes. If the
+Vercel build itself failed, retry that deployment in Vercel after fixing the cause. Optional GitHub
+environment reviewer approval pauses the required job and therefore pauses production promotion.
 
 Preview schema changes must likewise be published to the preview Jazz app from a trusted release
 context before the corresponding preview is used. Never expose an admin secret to pull-request code
