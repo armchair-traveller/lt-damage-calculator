@@ -286,7 +286,7 @@ describe('live build leaf patches', () => {
 		) as unknown as typeof after.state;
 
 		const changes = buildLiveBuildChanges(before, after);
-		expect(changes).toHaveLength(149);
+		expect(changes).toHaveLength(144);
 		expect(MAX_LIVE_BUILD_PATCH_CHANGES).toBeGreaterThan(changes.length);
 		expect(parsePatchChanges(changes)).toEqual(changes);
 	});

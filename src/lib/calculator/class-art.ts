@@ -41,6 +41,7 @@ const demigod = art('Demigod', 'demigod.png', MAIN_KIT_SOURCE, 'wide');
 const shadowWalker = art('Shadow Walker', 'shadow-walker.png', MAIN_KIT_SOURCE, 'wide');
 const swordSaint = art('Sword Saint', 'sword-saint.png', MAIN_KIT_SOURCE);
 const dokkaebi = art('Dokkaebi', 'dokkaebi.png', DOKKAEBI_KIT_SOURCE, 'tall');
+const gatekeeper = art('Gatekeeper', 'gatekeeper.png', 'https://latale.papayaplay.com/latale.do?tp=lt_landing');
 const highlander = art('Highlander', 'highlander.png', SUBCLASS_KIT_SOURCE, 'wide');
 const swordDancer = art('Sword Dancer', 'sword-dancer.png', SUBCLASS_KIT_SOURCE, 'wide');
 const terrorKnight = art('Terror Knight', 'terror-knight.png', SUBCLASS_KIT_SOURCE, 'wide');
@@ -77,6 +78,7 @@ export const CLASS_ART_BY_PRESET = {
 	'Demigod (Rage)': demigod,
 	'Demigod (Divine)': demigod,
 	'Shadow Walker': shadowWalker,
+	Gatekeeper: gatekeeper,
 	'Sword Saint': swordSaint,
 	Dokkaebi: dokkaebi,
 	Highlander: highlander,

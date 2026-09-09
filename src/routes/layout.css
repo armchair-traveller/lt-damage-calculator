@@ -628,6 +628,10 @@
 	background: var(--paper-blue);
 }
 
+.combat-power-panel > .game-panel-header h2::before {
+	content: 'CBP estimate';
+}
+
 .workbench-panel > .game-panel-header h2::before {
 	content: 'Calculation surface';
 }

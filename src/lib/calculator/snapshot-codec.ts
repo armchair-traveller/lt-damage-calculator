@@ -1,5 +1,6 @@
 import {
 	TARGETS,
+	isTargetKey,
 	calculateDashboard,
 	normalizeState,
 	type CalculatorState,
@@ -10,8 +11,8 @@ import type { JsonValue, SnapshotEnvelopeV1 } from '../live-builds/contracts.js'
 export type { SnapshotEnvelopeV1 } from '../live-builds/contracts.js';
 
 export const SNAPSHOT_ENVELOPE_VERSION = 1 as const;
-export const SNAPSHOT_CALCULATOR_VERSION = 2 as const;
-export const SNAPSHOT_FORMULA_VERSION = 1 as const;
+export const SNAPSHOT_CALCULATOR_VERSION = 3 as const;
+export const SNAPSHOT_FORMULA_VERSION = 2 as const;
 export const SNAPSHOT_MAX_DECODED_BYTES = 64 * 1024;
 export const SNAPSHOT_MAX_COMPRESSED_BYTES = 32 * 1024;
 export const SNAPSHOT_HASH_PREFIX = '#snapshot=v1.';
@@ -143,7 +144,7 @@ function normalizeFrozenSummary(value: unknown): SnapshotFrozenSummaryV1 {
 	}
 
 	const targetKey = value.target.key;
-	if (targetKey !== 'soft' && targetKey !== '7k') {
+	if (!isTargetKey(targetKey)) {
 		throw new SnapshotCodecError('invalid-envelope', 'The snapshot summary target is invalid.');
 	}
 	if (typeof value.target.label !== 'string' || !value.target.label.trim()) {

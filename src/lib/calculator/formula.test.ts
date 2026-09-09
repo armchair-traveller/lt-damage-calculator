@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import legacyState from './fixtures/pre-upstream-state.json';
 import {
 	applyClassPreset,
 	calculateDashboard,
@@ -11,9 +12,26 @@ import {
 } from './model.js';
 
 describe('LaTale damage model regression', () => {
+	it('matches the updated upstream defaults for Rikimo Pelke', () => {
+		const state = createDefaultState();
+		const report = calculateDashboard(state);
+		expect(report.raw.base.normal).toBeCloseTo(52288389213.40469, 4);
+		expect(report.raw.base.boss).toBeCloseTo(6804363067.139233, 4);
+		expect(report.raw.buffed.normal).toBeCloseTo(67187188231.19442, 4);
+		expect(report.raw.buffed.boss).toBeCloseTo(8833676239.981533, 4);
+		expect(report.formatted.buffIncrease.avg).toBe('+29.15861%');
+		expect(report.combatPower.base.total).toBeCloseTo(3066571.9253806407, 6);
+		expect(report.combatPower.buffed.total).toBeCloseTo(3928154.7363941874, 6);
+		const equivalence = calculateEquivalenceTables(state, { perc: 1, critical: 10 });
+		expect(equivalence.percent.critical).toEqual(['80.59', '1.65%']);
+		expect(equivalence.percent.strength).toEqual(['22613.13', '12.67%']);
+		expect(equivalence.percent.normalAmp).toEqual(['3.50', 'N/A']);
+		expect(equivalence.criticalIncrease).toBeCloseTo(0.12408844614713785, 12);
+	});
+
 	it('preserves the legacy default damage results', () => {
 		expect.assertions(8);
-		const report = calculateDashboard(createDefaultState());
+		const report = calculateDashboard(normalizeState(legacyState));
 
 		expect(report.raw.base.normal).toBeCloseTo(28100085344.7563, 4);
 		expect(report.raw.base.boss).toBeCloseTo(3791832205.937286, 4);
@@ -27,7 +45,7 @@ describe('LaTale damage model regression', () => {
 
 	it('preserves legacy equivalence output for the default buffed state', () => {
 		expect.assertions(4);
-		const equivalence = calculateEquivalenceTables(createDefaultState(), {
+		const equivalence = calculateEquivalenceTables(normalizeState(legacyState), {
 			perc: 1,
 			critical: 10
 		});

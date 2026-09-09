@@ -1,5 +1,6 @@
 import {
 	applyChanges,
+	calculateCombatPower,
 	calculateDamage,
 	calculateEquivalenceIncrease,
 	compareDamage,
@@ -34,7 +35,8 @@ export const STAT_KEYS = [
 
 export type StatKey = (typeof STAT_KEYS)[number];
 export type EnemyType = 'normal' | 'boss';
-export type TargetKey = 'soft' | '7k';
+export type TargetKey = 'soft' | '7k' | 'sLv5';
+export type CombatPower = { direct: number; summon: number; total: number };
 export type NumericPair = [number, number];
 export type NumericStats = Record<StatKey, NumericPair>;
 export type UiPair = [string, string];
@@ -102,27 +104,34 @@ export const PERCENTLESS_STATS = new Set<StatKey>([
 
 export const TARGETS: Record<TargetKey, { label: string; defenses: DefenseProfile }> = {
 	soft: {
-		label: 'Soft Dummy',
+		label: '[Arena] Soft Dummy',
 		defenses: {
 			normal: { multiplier: 1, flat: 0, mitigation: 0, phasing: 0 },
 			boss: { multiplier: 1, flat: 0, mitigation: 0, phasing: 0 }
 		}
 	},
 	'7k': {
-		label: '7k Mobs',
+		label: '[7000] Tears of Nornir',
 		defenses: {
 			normal: { multiplier: 0.402, flat: 500000, mitigation: 0.53, phasing: 0 },
 			boss: { multiplier: 0.31, flat: 1000000, mitigation: 0.75, phasing: 0.65 }
+		}
+	},
+	sLv5: {
+		label: '[sLv5] Rikimo Pelke',
+		defenses: {
+			normal: { multiplier: 0.445, flat: 1010000, mitigation: 0, phasing: 0.578 },
+			boss: { multiplier: 0.3, flat: 1300000, mitigation: 0.68, phasing: 0.69 }
 		}
 	}
 };
 
 export const QUICK_FACTOR_PRESETS = [
-	{ label: 'Summon Avg', values: { aF: 6250, sF: 125, fF: 140, summonWeight: 0.5, backWeight: 0.275 } },
+	{ label: 'Summon Avg', values: { aF: 6250, sF: 125, fF: 140, summonWeight: 0.5, backWeight: 0.175 } },
 	{ label: 'Pure Summon', values: { aF: 2100, sF: 140, fF: 200, summonWeight: 1, backWeight: 0 } },
-	{ label: 'Direct Avg', values: { aF: 10000, sF: 115, fF: 120, summonWeight: 0.275, backWeight: 0.55 } },
+	{ label: 'Direct Avg', values: { aF: 10000, sF: 115, fF: 120, summonWeight: 0.275, backWeight: 0.3 } },
 	{ label: 'Pure Direct', values: { aF: 15000, sF: 100, fF: 100, summonWeight: 0, backWeight: 1 } },
-	{ label: 'Hybrid Avg', values: { aF: 8000, sF: 120, fF: 135, summonWeight: 0.425, backWeight: 0.35 } },
+	{ label: 'Hybrid Avg', values: { aF: 8000, sF: 120, fF: 135, summonWeight: 0.425, backWeight: 0.225 } },
 	{ label: 'Direct High', values: { aF: 30000, sF: 100, fF: 100, summonWeight: 0, backWeight: 1 } }
 ] as const;
 
@@ -137,16 +146,14 @@ const CLASS_PRESET_TOLERANCE = 0.000000001;
 const TIER_DEFAULTS: Record<string, Record<string, string>> = {
 	Minimal: {
 		Food: 'Chicken Soup',
+		Booster: 'Union Critical Booster',
 		Relic: 'Nightmare +4',
 		'Guild Relic': '+9',
 		Summonable: 'Awakened Beatrice',
 		"Lustral's Potion of Madness": 'None'
 	},
 	Midterm: {
-		Syrup: 'Advanced Premium Syrup',
-		Booster: 'Union Critical Booster',
-		'Rep Food': 'Reputation Abalone Champon',
-		'Alvis Helper Potion': 'Critical'
+		Syrup: 'Advanced Premium Syrup'
 	}
 };
 
@@ -197,8 +204,12 @@ export function numericStatsToUi(stats: NumericStats): UiStats {
 	) as UiStats;
 }
 
+export function isTargetKey(target: unknown): target is TargetKey {
+	return typeof target === 'string' && Object.hasOwn(TARGETS, target);
+}
+
 function normalizeTarget(target: unknown): TargetKey {
-	return target === 'soft' || target === '7k' ? target : '7k';
+	return isTargetKey(target) ? target : (defaultSettings.target as TargetKey);
 }
 
 export function normalizeSettings(source: unknown): Settings {
@@ -218,6 +229,20 @@ export function normalizeSettings(source: unknown): Settings {
 
 export function normalizeSelectedBuffs(source: unknown = defaultSelectedBuffs): SelectedBuffs {
 	const input = (source ?? {}) as SelectedBuffs;
+	// Read old locations only when the current location has no explicit selection.
+	// This preserves disabled choices too, and makes migration idempotent.
+	const oldMidtermSingles = (input.Midterm?.single ?? {}) as Record<string, boolean>;
+	const oldMaxedSingles = (input.Maxed?.single ?? {}) as Record<string, boolean>;
+	const oldAlvis = input.Midterm?.['Alvis Helper Potion'];
+	const legacySingles: Record<string, Record<string, boolean>> = {
+		Minimal: {
+			'Guild Banana/Juice': oldMidtermSingles['Guild Banana/Juice'] ?? false,
+			'Fatal Perfume': oldMidtermSingles['Fatal Perfume'] ?? false,
+			'Alvis Helper Potion': typeof oldAlvis === 'string' &&
+				['Basic Stats %', 'Minimum', 'Maximum', 'Critical'].includes(oldAlvis)
+		},
+		Midterm: { 'Fisherman Blessing': oldMaxedSingles['Fisherman Blessing'] ?? false }
+	};
 	const normalized: SelectedBuffs = {};
 
 	for (const [tierName, tier] of Object.entries(buffs as Record<string, Record<string, Record<string, unknown>>>)) {
@@ -228,12 +253,16 @@ export function normalizeSelectedBuffs(source: unknown = defaultSelectedBuffs): 
 			if (groupName === 'single') {
 				const sourceSingles = (sourceTier.single ?? {}) as Record<string, boolean>;
 				normalized[tierName].single = Object.fromEntries(
-					Object.keys(group).map((buffName) => [buffName, Boolean(sourceSingles[buffName])])
+					Object.keys(group).map((buffName) => [
+						buffName,
+						Boolean(sourceSingles[buffName] ?? legacySingles[tierName]?.[buffName])
+					])
 				);
 				continue;
 			}
 
-			const selected = sourceTier[groupName];
+			const selected = sourceTier[groupName] ??
+				(tierName === 'Minimal' && groupName === 'Booster' ? input.Midterm?.Booster : undefined);
 			normalized[tierName][groupName] =
 				typeof selected === 'string' && selected in group ? selected : 'None';
 		}
@@ -496,6 +525,14 @@ export function calculateDashboard(state: CalculatorState) {
 		defenses,
 		buffStats,
 		buffedStats,
+		combatPower: {
+			base: calculateCombatPower(baseStats) as CombatPower,
+			a: calculateCombatPower(changedA) as CombatPower,
+			b: calculateCombatPower(changedB) as CombatPower,
+			buffed: calculateCombatPower(buffedStats) as CombatPower,
+			buffedA: calculateCombatPower(buffedA) as CombatPower,
+			buffedB: calculateCombatPower(buffedB) as CombatPower
+		},
 		raw: {
 			base: baseDamage,
 			a: damageA,

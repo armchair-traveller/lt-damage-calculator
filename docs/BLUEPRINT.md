@@ -12,6 +12,7 @@ This repo is a personal SvelteKit SPA for comparing LaTale stat changes, buffs, 
 - `src/lib/calculator/local-build-library.ts`: named device drafts, migration, and JSON backups.
 - `src/lib/calculator/snapshot-codec.ts`: compressed, versioned, URL-fragment snapshots.
 - `src/lib/calculator/formula.test.ts`: regression tests for legacy default damage and equivalence output.
+- `src/lib/calculator/combat-power.test.ts`: combat-power formula and six-scenario report checks.
 - `src/lib/schema.ts` and `src/lib/permissions.ts`: Jazz live-build storage and access rules.
 - `src/routes/api/live-builds`: accountless live-link HTTP API.
 - `src/routes/+page.svelte`: shadcn-svelte calculator interface.
@@ -30,10 +31,28 @@ Important behavior to preserve:
 
 - `applyChanges(stats, changes)` converts displayed values back to raw values, adds flat and percent deltas, then reapplies multipliers.
 - `calculateDamage(stats, settings, defenses, enemyType)` calculates base damage, critical/minmax/amplification multipliers, final factor, and mitigation.
+- `calculateCombatPower(stats)` estimates direct, summon, and average CBP from displayed stats using fixed factors, equal normal/boss weights, and equal direct/summon weights. Target defenses and damage settings do not affect CBP. Its critical and min/max multipliers intentionally omit the damage formula's `+100` offsets.
 - `calculateEquivalenceIncrease(stats, settings, defenses, increasePercent)` works backward from a desired average damage increase and reports flat/percent stat equivalents.
 - Normal and boss average increases are weighted from per-enemy increases, not from comparing averaged raw damage totals.
 
 If formula behavior changes intentionally, update `formula.test.ts` in the same commit and document why.
+
+### Upstream integration: `675f4b7` and `f59cb85`
+
+These commits add the Rikimo Pelke (`sLv5`) target and CBP estimates, refresh all class presets
+(including the new Gatekeeper), update default stats and quick-preset back weights, and reorganize
+the buff catalog. The damage and equivalence equations are unchanged; `applyChanges` now explicitly
+coerces numeric strings. Old damage goldens use `fixtures/pre-upstream-state.json`, and updated
+default results are checked against the upstream implementation independently.
+
+Saved numeric stats and custom factors stay as entered. Buff normalization migrates moved choices,
+preferring explicit new-location values (including `false` and `None`). An enabled old Alvis choice
+becomes the updated Alvis toggle; removed buffs are discarded. Snapshot calculator version 3 prevents
+older clients from silently loading the new target/buff layout, and formula revision 2 identifies the
+balance-data update so older snapshots retain their original frozen results.
+
+Gatekeeper artwork comes from the [official Papaya Play class showcase](https://latale.papayaplay.com/latale.do?tp=lt_landing),
+using its `slide4/Main/main_card13_expand.png` asset.
 
 ## Data Flow
 

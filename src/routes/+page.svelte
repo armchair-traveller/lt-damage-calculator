@@ -100,6 +100,7 @@
 		RecoveredLiveSharesStatus
 	} from '$lib/components/builds-sharing.js';
 	import ClassArtRail from '$lib/components/class-art-rail.svelte';
+	import CombatPowerPanel from '$lib/components/combat-power-panel.svelte';
 	import ScreenshotImportSheet from '$lib/components/screenshot-import-sheet.svelte';
 	import ThemeToggle from '$lib/components/theme-toggle.svelte';
 	import { getJazzAuthContext } from '$lib/jazz-auth-context.js';
@@ -2825,6 +2826,8 @@
 					</div>
 				</Tooltip.Provider>
 			</section>
+
+			<CombatPowerPanel values={report.combatPower} />
 
 			<section
 				id="parameters"

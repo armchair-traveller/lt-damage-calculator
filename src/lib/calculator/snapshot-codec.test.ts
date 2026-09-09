@@ -1,11 +1,14 @@
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
 import type { JsonValue } from '../live-builds/contracts.js';
-import { createDefaultState } from './model.js';
+import { createDefaultState, normalizeState } from './model.js';
+import legacyState from './fixtures/pre-upstream-state.json';
 import {
 	SNAPSHOT_HASH_PREFIX,
 	SNAPSHOT_MAX_COMPRESSED_BYTES,
 	SNAPSHOT_MAX_DECODED_BYTES,
+	SNAPSHOT_CALCULATOR_VERSION,
+	SNAPSHOT_FORMULA_VERSION,
 	createSnapshotEnvelope,
 	decodeSnapshotHash,
 	decodeSnapshotPayload,
@@ -24,6 +27,35 @@ async function rawGzipPayload(value: string): Promise<string> {
 }
 
 describe('snapshot codec', () => {
+	it('round-trips the new target and marks its balance data revision', async () => {
+		const state = createDefaultState();
+		const envelope = createSnapshotEnvelope({ title: 'Rikimo', state });
+		const decoded = await decodeSnapshotHash(await encodeSnapshotHash(envelope));
+		expect(decoded.envelope.state.settings.target).toBe('sLv5');
+		expect(decoded.envelope.stateVersion).toBe(3);
+		expect(decoded.envelope.formulaRevision).toBe('2');
+		expect(readSnapshotFrozenSummary(decoded.envelope)?.target).toEqual({
+			key: 'sLv5', label: '[sLv5] Rikimo Pelke'
+		});
+		expect(decoded.compatibility.warnings).toEqual([]);
+	});
+
+	it('migrates old snapshot buffs while preserving the original frozen results', async () => {
+		const old = createSnapshotEnvelope({ title: 'Before balance update', state: normalizeState(legacyState) });
+		old.stateVersion = 2;
+		old.formulaRevision = '1';
+		const frozen = readSnapshotFrozenSummary(old)!;
+		frozen.target.label = '7k Mobs';
+		frozen.results.buffed.avg = '123b456m';
+		old.frozenSummary = frozen as JsonValue;
+		const payload = await rawGzipPayload(JSON.stringify({ ...old, state: legacyState }));
+		const decoded = await decodeSnapshotPayload(payload);
+		expect(decoded.compatibility).toMatchObject({ state: 'older', formula: 'older', canLoadState: true });
+		expect(decoded.compatibility.warnings).toHaveLength(2);
+		expect(decoded.envelope.state.selectedBuffs.Minimal.Booster).toBe('Union Critical Booster');
+		expect(readSnapshotFrozenSummary(decoded.envelope)).toEqual(frozen);
+	});
+
 	it('round-trips a calculator snapshot through a self-contained hash', async () => {
 		expect.assertions(10);
 		const state = createDefaultState();
@@ -47,7 +79,7 @@ describe('snapshot codec', () => {
 		expect(decoded.envelope.state.stats.attack[0]).toBe('123456');
 		expect(readSnapshotFrozenSummary(decoded.envelope)?.target).toEqual({
 			key: 'soft',
-			label: 'Soft Dummy'
+			label: '[Arena] Soft Dummy'
 		});
 		expect(decoded.compatibility).toEqual({
 			state: 'current',
@@ -85,8 +117,8 @@ describe('snapshot codec', () => {
 		});
 		const future: SnapshotEnvelopeV1 = {
 			...envelope,
-			stateVersion: 3,
-			formulaRevision: '2'
+			stateVersion: SNAPSHOT_CALCULATOR_VERSION + 1,
+			formulaRevision: String(SNAPSHOT_FORMULA_VERSION + 1)
 		};
 		const decoded = await decodeSnapshotPayload(await encodeSnapshotPayload(future));
 
@@ -97,7 +129,7 @@ describe('snapshot codec', () => {
 		expect(readSnapshotFrozenSummary(decoded.envelope)).toEqual(
 			readSnapshotFrozenSummary(envelope)
 		);
-		expect(decoded.envelope.stateVersion).toBe(3);
+		expect(decoded.envelope.stateVersion).toBe(SNAPSHOT_CALCULATOR_VERSION + 1);
 	});
 
 	it('rejects malformed and unsupported link fragments with typed codes', async () => {
