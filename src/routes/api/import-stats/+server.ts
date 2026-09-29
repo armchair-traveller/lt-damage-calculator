@@ -16,7 +16,7 @@ export const prerender = false;
 
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-const MODEL = 'gpt-5.6-sol';
+const MODEL = 'gpt-6.1-sol';
 const IMAGE_DETAIL = 'original';
 const ACCEPTED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const SCREENSHOT_IMPORT_PROMPT = [
@@ -218,7 +218,7 @@ function isAnimatedGif(bytes: Uint8Array) {
 function buildOpenAIRequest(imageUrl: string) {
 	return {
 		model: MODEL,
-		reasoning: { effort: 'none' },
+		reasoning: { effort: 'low' },
 		input: [
 			{
 				role: 'user',

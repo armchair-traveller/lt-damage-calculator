@@ -92,8 +92,8 @@ describe('screenshot stat import route', () => {
 			};
 			const image = body.input[0].content.find((item) => item.type === 'input_image');
 			const prompt = body.input[0].content.find((item) => item.type === 'input_text');
-			expect(body.model).toBe('gpt-5.6-sol');
-			expect(body.reasoning.effort).toBe('none');
+			expect(body.model).toBe('gpt-6.1-sol');
+			expect(body.reasoning.effort).toBe('low');
 			expect(prompt?.text).toContain('Never reuse a flat or percent from the row above or below.');
 			expect(image?.detail).toBe('original');
 			expect(image?.image_url).toBe(`data:image/png;base64,${Buffer.from(processedBytes).toString('base64')}`);
