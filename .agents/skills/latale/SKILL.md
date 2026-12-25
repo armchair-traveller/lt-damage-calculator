@@ -5,7 +5,7 @@ description: Compare LaTale gear, rolls and stat changes for a saved character u
 
 # LaTale build assistant
 
-Read the player's screenshot or shorthand yourself. Use the project's `./lt` (Node 24) for every calculation. The repository root is three directories above this skill's real directory. If invoked from elsewhere, resolve the skill symlink first. [CLI reference](../../../docs/cli.md) covers imports, buffs, equipment, updates and exports. No browser, API key or second vision call is needed.
+Read the player's screenshot or shorthand yourself. Run `./lt` (Node 24) from this repository's root for every calculation. [CLI reference](../../../docs/cli.md) covers imports, buffs, equipment, updates and exports. No browser, API key or second vision call is needed.
 
 Aim for a single command when the question is clear. Answer with the pick and the damage gain against the saved build. Highlight a boss/normal reversal, a practical tie, a losing swap, a material assumption or a formula warning. Keep original option labels even when rank order changes. Use `gainPct.avg` for weighted gain and `winners` for ties. Percentages already include the saved buffs and weighting. Give combat power only when relevant.
 
