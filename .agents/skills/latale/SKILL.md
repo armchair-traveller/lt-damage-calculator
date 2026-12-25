@@ -21,7 +21,9 @@ Help the player decide what to equip. Read screenshots directly and calculate wi
 - Dual Damage or plain Damage on a roll adds to both min and max. Dual Max affects max alone. Distinguish these from amplification or an overall gain goal.
 - Static % normally multiplies. Lv. 1–5 Dual Static Damage prints % on flat points.
 
-If challenged, check the label and [tooltip examples](../../../docs/cli.md#tooltip-labels). Optional notes in `./research/` are for local use only. Ask about unreadable lines only when they could change the pick. Give any reliable partial result and flag omitted effects.
+For ambiguous or disputed rolls, recheck the exact label and consult `./research/tooltip-notes.md` from the repo root if present. Fall back to the [tooltip examples](../../../docs/cli.md#tooltip-labels). Use explicit `[flat, multiplier]` pairs for confirmed exceptions. Explain the result in gameplay terms and keep private source details out of replies and tracked files.
+
+Ask about unreadable lines only when they could change the pick. Give any reliable partial result and flag omitted effects.
 
 **Lead with the pick and gain.** Default to the saved build’s weighted `gainPct.avg` unless the question specifies another metric. Use original labels and `winners` for ties. If `keepCurrent` is true, no option meaningfully improves the weighted result. Briefly flag boss/normal reversals and relevant warnings.
 
