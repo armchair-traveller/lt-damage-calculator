@@ -45,3 +45,6 @@ vite.config.ts.timestamp-*
 # Local design studies and screenshots
 /design-explorations/
 /.design-exploration/
+
+# Local notes
+/research/

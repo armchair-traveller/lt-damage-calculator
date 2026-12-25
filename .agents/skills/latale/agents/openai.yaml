@@ -1,0 +1,4 @@
+interface:
+  display_name: "LaTale"
+  short_description: "Compare gear and stats against your saved build"
+  default_prompt: "Use $latale to compare these rolls for my current build."
