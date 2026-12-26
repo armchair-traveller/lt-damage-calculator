@@ -4,6 +4,8 @@ import {
 	calculateDashboard, calculateEquivalenceTables, createDefaultState, makeUiStats,
 	type CalculatorState
 } from '../src/lib/calculator/model.ts';
+import { emptyLoadout, equivalence, runComparison } from './commands.ts';
+import { configure } from './context.ts';
 import { verifiedEquivalents } from './equivalence.ts';
 
 function equivalents(state: CalculatorState, perc: number) {
@@ -21,6 +23,46 @@ test('boss-only amplification reproduces the gain and status has no equivalent',
 	const statsA = makeUiStats({ bossAmp: [Number(table.bossAmp[0]), 0] });
 	const actual = calculateDashboard({ ...state, statsA }).raw.buffedIncreaseA.avg * 100;
 	assert.equal(actual.toFixed(2), '1.00');
+});
+
+test('Nova status and flat CDMG agree in both directions, including losses and mixed bonuses', () => {
+	const current = emptyLoadout();
+	current.state = configure(current.state, { class: 'Terror Knight' });
+	const build = { name: 'TK', current, history: [] };
+	assert.equal(equivalence(build, { cdmg: 1 }).equivalents.abnormal[0], '6.00');
+	assert.equal(equivalence(build, { delta: { status: -60 } }).equivalents.critical[0], '-10.00');
+	assert.equal(equivalence(build, { cdmg: -20 }).equivalents.abnormal[0], '-');
+	assert.throws(() => equivalence(build, { delta: { status: -100 } }), /abnormal/);
+	const delta = { status: 60, cdmg: 5, atk: '3%' };
+	const result = equivalence(build, { delta });
+	const comparison = runComparison(build, { options: { mixed: delta } });
+	assert.equal(comparison.ranking[0].gainPct.avg, Number(result.gainPct.toFixed(5)));
+	const reverse = equivalence(build, { percent: result.gainPct });
+	assert.deepEqual(reverse.equivalents.abnormal, result.equivalents.abnormal);
+	assert.equal(equivalence(build, { delta: { status: 60, cdmg: 5 } }).equivalents.critical[0], '15.00');
+});
+
+test('only TK status is discounted, and weighting still excludes bosses', () => {
+	const current = emptyLoadout();
+	current.state = configure(current.state, { class: 'Terror Knight' });
+	const build = { name: 'TK', current, history: [] };
+	const state = current.state;
+	const native = equivalents({ ...state, selectedClassPreset: null }, 1);
+	const adjusted = equivalents(state, 1);
+	assert.ok(Number(adjusted.abnormal[0]) > Number(native.abnormal[0]));
+	assert.deepEqual({ ...adjusted, abnormal: native.abnormal }, native);
+	const soft = configure(state, { settings: { target: 'soft' } });
+	assert.deepEqual(equivalents(soft, 1), equivalents({ ...soft, selectedClassPreset: null }, 1));
+	const status = (bossWeight: number) => equivalence(build, {
+		delta: { status: 60 }, settings: { bossWeight }
+	});
+	assert.equal(status(1).gainPct, 0);
+	assert.equal(equivalence(build, { cdmg: 1, settings: { bossWeight: 1 } }).equivalents.abnormal[0], '-');
+	assert.equal(status(0).equivalents.critical[0], '12.00');
+	assert.equal(status(0.3).statusEstimate?.statusPerCdmg, 5);
+	assert.equal(equivalence(build, { cdmg: 1, settings: { target: 'soft', bossWeight: 0 } })
+		.equivalents.abnormal[0], '5.00');
+	assert.ok(status(0.4).gainPct > status(0.5).gainPct);
 });
 
 test('leaves accurate site estimates and unavailable markers intact', () => {

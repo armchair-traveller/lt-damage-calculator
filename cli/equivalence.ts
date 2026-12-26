@@ -1,11 +1,13 @@
 import {
 	calculateDashboard, makeUiStats, STAT_KEYS, type CalculatorState, type StatKey
 } from '../src/lib/calculator/model.ts';
-import { applyDelta, type Stats } from './stats.ts';
+import { applyDelta, scoredDelta, statusEstimate, type Stats } from './stats.ts';
 
 type Table = Record<StatKey, [string, string]>;
 
-export function verifiedEquivalents(state: CalculatorState, gainPct: number, table: Table): Table {
+export function verifiedEquivalents(
+	state: CalculatorState, gainPct: number, table: Table, estimate = statusEstimate(state)
+): Table {
 	const sign = Math.sign(gainPct);
 	const target = Math.abs(gainPct);
 	function verify(key: StatKey, column: 0 | 1): string {
@@ -17,13 +19,13 @@ export function verifiedEquivalents(state: CalculatorState, gainPct: number, tab
 
 		const delta = (value: number): Stats => ({ [key]: column ? [0, value] : [value, 0] });
 		function gain(value: number) {
-			const statsA = makeUiStats(delta(value));
+			const statsA = makeUiStats(scoredDelta(delta(value), estimate));
 			return calculateDashboard({ ...state, statsA }).raw.buffedIncreaseA.avg * 100;
 		}
 
 		// Keep the site's answer when it reproduces the displayed gain. For tiny targets
 		// comparing rounded percentages could mistake a capped stat for a useful one.
-		if (target < 0.01 || gain(amount).toFixed(2) !== gainPct.toFixed(2)) {
+		if ((key === 'abnormal' && estimate) || target < 0.01 || gain(amount).toFixed(2) !== gainPct.toFixed(2)) {
 			// A single stat's contribution is monotone, but it can plateau or change slope.
 			// Find a bracket then bisect it using the calculator itself, in either direction.
 			function reaches(n: number) {

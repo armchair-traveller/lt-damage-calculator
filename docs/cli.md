@@ -66,6 +66,19 @@ New sheets start with buffs off and the calculator's default settings unless ove
 - Each build remembers its last comparison across processes. `rerun` keeps the other options, replaces each supplied label in full and merges settings. Pass `"id"` from `comparison.id` to guard against a different chat replacing the comparison. `last` recalculates using the checked-out engine.
 - `equiv` gives the calculator's flat and multiplier alternatives for a given weighted gain, flat CDMG or signed change. The CLI checks the site's estimates against the forward damage calculation and refines them when needed. A dash marks an unavailable or unreachable change. Values are rounded to two decimals.
 
+### Terror Knight status damage
+
+For **Terror Knight only**, the CLI uses Nova as the default estimate for Status Effect Damage. At the standard 50/50 mix, 6 Status is worth about 1 flat CDMG. The CLI measures both bonuses on the buffed build and discounts the net Status change. If the calculator already values Status lower, it keeps that lower value.
+
+Status contributes only against normal enemies. For dungeons with more mobbing, the weighted estimate requires **at least 5 Status per flat CDMG**. That limit is provisional until tested with other dungeons and stronger builds. The second example tests a 60% normal, 40% boss mix.
+
+```sh
+./lt equiv '{"cdmg":1}'
+./lt equiv '{"cdmg":1,"settings":{"bossWeight":0.4}}'
+```
+
+When the discount applies, `statusEstimate.statusPerCdmg` reports the weighted exchange rate or `null` for bosses only. Rankings, `gainPct` and equivalences use the estimate. Enter the full Status value. The CLI preserves actual stats for equips, `avgDamage`, combat power and site snapshots. The site uses the original formula.
+
 ## Tooltip labels
 
 Use labels as written in the game, including **Final**. The CLI treats capitalization and common abbreviations alike. Explicit `[flat, multiplier]` pairs bypass wording. In a character sheet, enter the displayed value and the Additional Details multiplier as a pair.

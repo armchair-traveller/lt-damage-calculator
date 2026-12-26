@@ -90,6 +90,35 @@ test('slot replacements subtract the worn piece, survive restart and undo togeth
 	assert.deepEqual(invoke('undo'), saved);
 });
 
+test('Terror Knight scores net status at the Nova rate but keeps the full item and sheet', async (t) => {
+	const { invoke, run, seed } = sandbox(t);
+	seed();
+	const original = invoke('update', '{"class":"Terror Knight","slots":{"ring":{"status":30}}}');
+	const choice = invoke('compare', JSON.stringify({
+		slot: 'ring', options: { status: { 'Status Effect Damage': 90 }, crit: { status: 30, cdmg: 10 } }
+	}));
+	assert.equal(choice.statusEstimate.statusPerCdmg, 6);
+	assert.deepEqual(choice.winners, { avg: ['status', 'crit'], normal: ['status'], boss: ['crit'] });
+	const row = choice.ranking.find((option: { label: string }) => option.label === 'status');
+	assert.equal(row.gainPct.boss, 0);
+	assert.deepEqual(invoke('last'), choice);
+	const { envelope: { state } } = await decodeSnapshotHash(run(['snapshot', '{"last":true}']));
+	assert.deepEqual(toNumericStats(state.statsA).abnormal, [60, 0]);
+
+	const other = invoke('rerun', '{"class":"Archmage"}');
+	assert.equal(other.statusEstimate, undefined);
+	assert.deepEqual(other.winners.avg, ['status']);
+	const back = invoke('rerun', '{"class":"Terror Knight","settings":{"bossWeight":1}}');
+	assert.deepEqual(back.winners.avg, ['crit']);
+	invoke('equip', back.comparison.id, 'status');
+	const equipped = invoke('show');
+	assert.deepEqual(equipped.slots.ring, { abnormal: [90, 0] });
+	assert.equal(Number(equipped.stats.abnormal[0]), Number(original.stats.abnormal[0]) + 60);
+	assert.equal(Math.round(equipped.damage.avg), row.avgDamage);
+	assert.deepEqual(equipped.stats.critical, original.stats.critical);
+	assert.deepEqual(equipped.settings, original.settings);
+});
+
 test('site comparison snapshots carry net deltas and context, import discards scratch', async (t) => {
 	const { run, invoke, seed } = sandbox(t);
 	const original = seed();

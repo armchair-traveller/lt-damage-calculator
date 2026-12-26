@@ -6,7 +6,6 @@ import {
 	PERCENTLESS_STATS,
 	STAT_KEYS,
 	calculateDashboard,
-	clearUiStats,
 	isTargetKey,
 	makeUiStats,
 	toNumericStats,
@@ -139,9 +138,38 @@ export function applyDelta(state: CalculatorState, delta: Stats): CalculatorStat
 	return updated;
 }
 
+// Nova estimate for Terror Knight. Calibrate against the buffed build at an equal
+// normal/boss split, then let the real enemy mix weight the two gains as usual.
+const NOVA_STATUS_PER_CDMG = 6;
+const MIN_STATUS_PER_CDMG = 5; // Provisional for dungeons with more mobbing.
+
+export function statusEstimate(state: CalculatorState) {
+	if (state.selectedClassPreset !== 'Terror Knight') return;
+	const { raw } = calculateDashboard({
+		...state, statsA: makeUiStats({ critical: [100, 0] }), statsB: makeUiStats({ abnormal: [100, 0] })
+	});
+	const { buffedIncreaseA: crit, buffedIncreaseB: status } = raw;
+	const novaScale = (crit.normal + crit.boss) / ((status.normal + status.boss) * NOVA_STATUS_PER_CDMG);
+	const mobbingLimit = status.avg > 0 ? crit.avg / (status.avg * MIN_STATUS_PER_CDMG) : 1;
+	const scale = Math.min(novaScale, mobbingLimit);
+	// Only discount status. Some targets already value it less than the estimate.
+	if (!(scale > 0 && scale < 1)) return;
+	return {
+		model: mobbingLimit < novaScale ? 'Mobbing (tentative)' : 'Nova', scale,
+		statusPerCdmg: status.avg > 0 ? Number((crit.avg / (status.avg * scale)).toFixed(2)) : null
+	};
+}
+
+// Only score the net change. Stored stats, item lines and exports stay exact.
+export function scoredDelta(delta: Stats, estimate: ReturnType<typeof statusEstimate>): Stats {
+	if (!estimate || !delta.abnormal?.[0]) return delta;
+	return { ...delta, abnormal: [delta.abnormal[0] * estimate.scale, 0] };
+}
+
 export function compare(state: CalculatorState, candidates: { label: string; delta: Stats }[]) {
 	validateState(state);
 	if (!candidates.length) throw new Error('Provide at least one candidate.');
+	const estimate = candidates.some(({ delta }) => delta.abnormal?.[0]) ? statusEstimate(state) : undefined;
 	const seen = new Set<string>();
 	const rows = candidates.map(({ label, delta }) => {
 		if (typeof label !== 'string' || !label.trim() || seen.has(label.trim())) {
@@ -150,13 +178,15 @@ export function compare(state: CalculatorState, candidates: { label: string; del
 		seen.add(label.trim());
 		// An impossible swap must fail the same way in preview and when saved.
 		applyDelta(state, delta);
+		// A predicts the actual sheet after equipping. B scores the same option for ranking.
 		const { raw, combatPower } = calculateDashboard({
-			...state, statsA: makeUiStats(delta, true), statsB: clearUiStats()
+			...state, statsA: makeUiStats(delta, true),
+			statsB: makeUiStats(scoredDelta(delta, estimate), true)
 		});
 		if (raw.buffed.normal <= 0 || raw.buffed.boss <= 0) {
 			throw new Error('Base damage must be positive against both enemies. Check the build and target.');
 		}
-		const gains = raw.buffedIncreaseA;
+		const gains = raw.buffedIncreaseB;
 		if (![...Object.values(gains), combatPower.buffed.total, combatPower.buffedA.total,
 			raw.buffed.avg, raw.buffedA.avg].every(Number.isFinite)) {
 			throw new Error(`Invalid damage or combat power for "${label}". Check the stat values.`);
@@ -178,6 +208,7 @@ export function compare(state: CalculatorState, candidates: { label: string; del
 	const first = sorted[0];
 	const pct = (gain: number) => Number((gain * 100).toFixed(5));
 	return {
+		...(estimate && { statusEstimate: estimate }),
 		winners: { avg: winners('avg'), normal: winners('normal'), boss: winners('boss') },
 		keepCurrent: classifyDisplayedComparison(first.rawIncrease, 0) !== 'a',
 		currentCombatPower: first.currentCombatPower,

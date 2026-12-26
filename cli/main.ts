@@ -29,6 +29,7 @@ Each compare or rerun replaces the build's last comparison. Only equip or update
 changes the saved stats. Gains are percentages relative to the buffed build.
 CDMG, min and max use flat points even with %. Prefix Final for a multiplier.
 Damage and Dual Damage add to both min and max. Static % normally multiplies.
+Terror Knight only: Nova estimates 6 Status per flat CDMG at a 50/50 split.
 Use [flat,percent] for explicit components. See docs/cli.md for examples.`;
 
 function parseInput(text: string) {
