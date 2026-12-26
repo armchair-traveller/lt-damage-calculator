@@ -31,10 +31,18 @@
 	const modes = ['With buffs', 'No buffs'] as const;
 </script>
 
-{#snippet margin()}
+{#snippet margin(compact = false)}
 	{#if comparingBoth && view.gainMargin}
 		<span class="gain-margin" title="Difference in weighted damage gain, in percentage points">
-			Weighted gain <strong>{view.gainMargin}</strong>
+			<span class="sr-only">Weighted gain, {view.gainMargin}</span>
+			<span aria-hidden="true">
+				{#if view.gainLeader === 'tie'}
+					Even
+				{:else}
+					{#if compact}{view.gainLeader.toUpperCase()}{:else}leads{/if}
+					by {view.gainGap} pp
+				{/if}
+			</span>
 		</span>
 	{/if}
 {/snippet}
@@ -53,13 +61,18 @@
 	</div>
 	{#each view.bars as bar (bar.id)}
 		<div class="gain" data-panel={bar.id}>
-			<div><ChangeGem side={bar.id} /> {bar.label} <b>{bar.value}</b></div>
+			<div>
+				<ChangeGem side={bar.id} /> {bar.label}
+				{#if bar.id === view.gainLeader || (bar.id === 'a' && view.gainLeader === 'tie')}
+					{@render margin()}
+				{/if}
+				<b>{bar.value}</b>
+			</div>
 			<div class="track" class:negative={bar.negative}>
 				<div class="fill" style:width={`${bar.width}%`}></div>
 			</div>
 		</div>
 	{/each}
-	{@render margin()}
 {/snippet}
 
 {#snippet buffTable()}
@@ -163,11 +176,12 @@
 				{/key}
 			</span>
 		</button>
-		<button class="mini-gains" aria-label="Show damage and combat power" onclick={() => open = true}>
+		<button class="mini-gains" aria-label="Show damage and combat power" aria-describedby="gain-summary" onclick={() => open = true}>
+			<span class="sr-only" id="gain-summary">{view.mode}, {view.bars[0].label} {view.bars[0].value}, {view.bars[1].label} {view.bars[1].value}. {comparingBoth ? view.gainMargin ?? '' : ''}</span>
 			{#each view.bars as bar (bar.id)}
 				<span class="mini-gain" data-panel={bar.id}><ChangeGem side={bar.id} /> {bar.id.toUpperCase()} <b>{bar.value}</b></span>
+				{#if bar.id === 'a'}{@render margin(true)}{/if}
 			{/each}
-			{@render margin()}
 		</button>
 	</div>
 	<div class="tablet-report report">{@render gains()}</div>
@@ -198,7 +212,7 @@
 		overflow: hidden;
 		color: var(--pocket-ink);
 		background-color: var(--pocket);
-		height: clamp(11rem, 57cqw, 13.5rem);
+		height: clamp(11rem, 56.75cqw, 13.5rem);
 		padding: 8.7cqw 0 0 6cqw;
 		letter-spacing: -.02em;
 		line-height: 1.25;
@@ -252,25 +266,21 @@
 	.report-head, summary { justify-content: space-between; }
 	h2,summary { font-family: var(--font-display); font-weight: 685; font-size: 1.375rem; letter-spacing: -.025em; line-height: 1.3; }
 	.report-head :global(svg),summary :global(svg) { width: 1.1rem; height: 1.1rem; }
-	.mode { position: relative; font-size: .875rem; font-weight: 505; gap: .3rem; color: var(--muted-foreground); }
+	.mode { position: relative; font-size: .875rem; font-weight: 505; gap: .3rem; color: var(--muted-foreground); border-radius: .25rem; }
 	.mode:hover { color: var(--foreground); }
-	.mode select { cursor: pointer; position: absolute; inset: -.4rem 0; width: 100%; opacity: 0; }
-	.mode:focus-within { outline: 2px solid var(--ring); outline-offset: .25rem; }
+	.mode select { cursor: pointer; position: absolute; inset: -.4rem 0; width: 100%; height: calc(100% + .8rem); opacity: 0; }
+	.mode:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: .25rem; }
 	.gain { margin: 1.25rem 0; }
-	.gain > div:first-child { font-weight: 565; font-size: .9375rem; }
+	.gain > div:first-child { font-weight: 565; font-size: .9375rem; flex-wrap: wrap; line-height: 1.4; row-gap: .1rem; }
 	.gain b, .mini-gains b { margin-left: auto; color: var(--ink); font-variant-numeric: tabular-nums; }
-	.gain b { font-size: 1rem; }
+	.gain b { font-size: 1rem; font-weight: 690; }
 	.gain-margin {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: space-between;
-		gap: .125rem .5rem;
 		color: var(--muted-foreground);
 		font-size: .8125rem;
 		font-weight: 510;
 		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
-	.gain-margin strong { font-weight: 640; color: var(--foreground); }
 	.track { background: var(--secondary); border-radius: 3px; height: .625rem; margin-top: .625rem; overflow: hidden; }
 	.fill { background: repeating-linear-gradient(90deg, transparent 0 6px,var(--background) 6px 8px), var(--ink); height: 100%; transition: width .25s ease; }
 	.negative .fill { margin-left: auto; background: repeating-linear-gradient(115deg,transparent 0 4px,var(--background) 4px 6px),var(--ink); }
@@ -279,6 +289,7 @@
 	summary { list-style: none; }
 	summary::-webkit-details-marker { display: none; }
 	summary :global(svg) { transition: transform .18s; }
+	summary:hover :global(svg) { transform: translateY(2px); }
 	details[open] > summary :global(svg) { transform: rotate(180deg); }
 	.damage-table { width: 100%; margin-top: .75rem; font-size: .875rem; font-weight: 535; text-align: right; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 	th,td { height: 2.12rem; font-weight: inherit; white-space: nowrap; }
@@ -308,7 +319,6 @@
 		.mini-gains { display: none; }
 		.poster { width: 100%; }
 		.gain { margin: .62rem 0 0; }
-		.gain-margin { margin-top: .625rem; }
 		.track { margin-top: .32rem; height: .46rem; }
 		.headline { flex-direction: column; gap: 0; align-items: flex-start; }
 	}
@@ -320,8 +330,9 @@
 		.ribbon { font-size: .8125rem; }
 		.headline strong { font-size: 1.32rem; }
 		.amount,.amount.long { font-size: 1.625rem; }
-		.mini-gains { border-bottom: 1px solid var(--border); min-height: 2.8rem; font-size: .875rem; width: 100%; flex-wrap: wrap; row-gap: .3rem; padding: .65rem 0; }
-		.mini-gains .gain-margin { width: 100%; justify-content: center; font-size: .75rem; }
+		.mini-gains { border-bottom: 1px solid var(--border); min-height: 2.8rem; font-size: .875rem; width: 100%; flex-wrap: wrap; gap: .25rem; padding: .48rem 0; }
+		.mini-gains .gain-margin { font-size: .75rem; }
+		.mini-gain { gap: .4rem; }
 	}
 	@media (max-width: 23rem) {
 		.poster { gap: .5rem; padding-top: .85rem; }
@@ -329,5 +340,6 @@
 		.headline strong { font-size: 1.14rem; }
 		.amount, .amount.long { font-size: 1.52rem; }
 		.mini-gains { font-size: .8125rem; }
+		.mini-gain { gap: .25rem; --gem-size: 1rem; }
 	}
 </style>

@@ -34,6 +34,7 @@ export function damageView({ raw }: Dashboard, buffed: boolean, hasChanges: bool
 	const scale = Math.max(Math.abs(gains.a.avg), Math.abs(gains.b.avg));
 	const gap = Math.abs(gains.a.avg - gains.b.avg);
 	const gainLeader = classifyDisplayedComparison(gains.a.avg, gains.b.avg, hasChanges && Number.isFinite(gap));
+	const gainGap = (gap * 100).toFixed(3);
 	const mode = buffed ? 'With buffs' : 'No buffs';
 	return {
 		damage,
@@ -42,9 +43,11 @@ export function damageView({ raw }: Dashboard, buffed: boolean, hasChanges: bool
 		hasChanges,
 		heading: hasChanges ? (buffed ? 'Highest average' : 'Best unbuffed') : 'Average damage',
 		label: hasChanges ? leader : mode,
+		gainLeader,
+		gainGap,
 		gainMargin: gainLeader === 'none' ? null : gainLeader === 'tie'
 			? 'A and B are even'
-			: `${gainLeader.toUpperCase()} leads by ${(gap * 100).toFixed(3)} pp`,
+			: `${gainLeader.toUpperCase()} leads by ${gainGap} pp`,
 		value: compactDamage(highest),
 		exact: exactDamage(highest),
 		bars: sides.map((id) => ({

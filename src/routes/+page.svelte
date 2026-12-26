@@ -16,6 +16,9 @@
 	import { damageView, statNames, exampleBuild, compactDamage } from '$lib/calculator/damage-view.js';
 	import DamageReport from '$lib/components/damage-report.svelte';
 	import ChangeGem from '$lib/components/change-gem.svelte';
+	import StatEditBar from '$lib/components/stat-edit-bar.svelte';
+	import { neighborId, statInputId, statMatches, type StatField } from '$lib/calculator/stat-editor.js';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { onMount, tick } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { JazzSvelteProvider } from 'jazz-tools/svelte';
@@ -172,7 +175,6 @@
 		QUICK_FACTOR_PRESETS,
 		serializeState,
 		STAT_KEYS,
-		STAT_LABELS,
 		TARGETS,
 		type CalculatorState,
 		type EnemyType,
@@ -221,7 +223,7 @@
 	let resetOpen = $state(false);
 	let actionsOpen = $state(false);
 	let presetsOpen = $state(false);
-	let editingTitle = $state(false);
+	let titleAction = $state<'rename' | 'new' | null>(null);
 	let newTitle = $state('');
 	const panels = $derived([
 		{ id: 'base', label: 'Base', stats: calculator.stats },
@@ -230,7 +232,7 @@
 	] as const);
 	const factors = [
 		{ key: 'fF', label: 'Final %', id: 'ff', target: 'final-factor' },
-		{ key: 'sF', label: 'Stats %', id: 'sf', target: 'stats-factor' },
+		{ key: 'sF', label: 'Stat %', id: 'sf', target: 'stats-factor' },
 		{ key: 'aF', label: 'Skill', id: 'af', target: 'skill-factor' }
 	] as const;
 
@@ -245,18 +247,20 @@
 		buildsSharingOpen = true;
 	}
 
-	async function startRename() {
-		newTitle = displayedBuildTitle;
-		editingTitle = true;
+	async function startTitleEdit(action: 'rename' | 'new') {
+		titleOpen = false;
+		newTitle = action === 'new' ? 'Untitled build' : displayedBuildTitle;
+		titleAction = action;
 		await tick();
 		document.querySelector<HTMLInputElement>('#build-name')?.select();
 	}
 
-	async function finishRename(save = true) {
+	async function finishTitleEdit(save = true) {
 		if (save && workspaceMode === 'device' && newTitle.trim()) {
-			renameDeviceBuild(localLibrary.activeBuildId, newTitle);
+			if (titleAction === 'new') createDeviceBuild(newTitle);
+			else if (titleAction === 'rename') renameDeviceBuild(localLibrary.activeBuildId, newTitle);
 		}
-		editingTitle = false;
+		titleAction = null;
 		await tick();
 		document.getElementById('build-actions')?.focus();
 	}
@@ -314,7 +318,11 @@
 	let workbenchApplyNoticeTimeout: number | null = null;
 	let pendingGearImports = $state<GearComparisonCandidate[]>([]);
 	let equivalenceTab = $state('damage');
-	let focusedStatInput = $state('');
+	const touch = new MediaQuery('(pointer: coarse)');
+	let focusedField = $state.raw<StatField | null>(null);
+	const focusedStatInput = $derived(focusedField
+		? statInputId(focusedField.panelId, focusedField.key, focusedField.index)
+		: '');
 	let collaborationTarget = $state<CollaborationTarget | null>(null);
 	let collaborationParticipants = $state.raw<CollaborationParticipant[]>([]);
 	let collaborationPopoverOpen = $state(false);
@@ -484,6 +492,9 @@
 	const classPresetCustomized = $derived(
 		Boolean(calculator.selectedClassPreset) && activeClassPreset !== calculator.selectedClassPreset
 	);
+	const activeFactorPreset = $derived(QUICK_FACTOR_PRESETS.find(({ values }) =>
+		(Object.keys(values) as Array<keyof typeof values>).every(key => values[key] === calculator.settings[key])
+	));
 	const buffedUiStats = $derived(numericStatsToUi(report.buffedStats));
 	const activeBuffCount = $derived(countActiveBuffs(calculator.selectedBuffs));
 	const buffDeltaRows = $derived(
@@ -517,11 +528,15 @@
 	const query = $derived(search.trim().toLowerCase());
 	const groups = $derived(STAT_GROUPS.map(group => ({
 		...group,
+		collapsed: !searchOpen && !comparisonOnly && collapsed.includes(group.label),
 		keys: group.keys.filter(key =>
-			(searchOpen || !comparisonOnly || editedKeys.includes(key) || focusedStatInput.includes(`-${key}-`)) &&
-			`${statLabels[key]} ${STAT_LABELS[key]} ${group.label}`.toLowerCase().includes(query)
+			(searchOpen || !comparisonOnly || editedKeys.includes(key) || focusedField?.key === key) &&
+			statMatches(key, group.label, query)
 		)
 	})).filter(group => group.keys.length > 0));
+	const visibleKeys = $derived(groups.flatMap(group => group.collapsed ? [] : group.keys));
+	const previousId = $derived(focusedField && neighborId(focusedField, visibleKeys, -1));
+	const nextId = $derived(focusedField && neighborId(focusedField, visibleKeys, 1));
 
 	function resetFilters() {
 		comparisonOnly = false;
@@ -758,7 +773,7 @@
 
 	function setCalculatorState(state: CalculatorState) {
 		resetFilters();
-		editingTitle = false;
+		titleAction = null;
 		clearWorkbenchApplyNotice();
 		calculator = normalizeState(state);
 		lastLocalStateJson = serializeState(calculator);
@@ -799,9 +814,14 @@
 
 	function setStat(stats: UiStats, key: StatKey, index: 0 | 1, inputId: string, draftValue: string) {
 		const cleaned = cleanNumericText(draftValue);
-		const invalid = cleaned !== '' && !Number.isFinite(Number(cleaned));
-		stats[key][index] = invalid ? draftValue : cleaned;
+		// A sign or decimal point can precede the first digit. Keep it local
+		// to the editor so it never becomes a saved change on its own.
+		stats[key][index] = incompleteNumber(cleaned) ? '' : Number.isFinite(Number(cleaned)) ? cleaned : draftValue;
 		setDraftStatInput(inputId, draftValue);
+	}
+
+	function incompleteNumber(text: string) {
+		return text === '-' || text === '.' || text === '-.';
 	}
 
 	function cloneUiStats(stats: UiStats): UiStats {
@@ -819,7 +839,7 @@
 		showWorkbenchApplyNotice(source
 			? `Copied ${source.toUpperCase()} to ${side.toUpperCase()}.`
 			: `Cleared Change ${side.toUpperCase()}.`);
-		if (workspaceMode === 'device' && panelHasEnteredValues(previous)) {
+		if (workspaceMode === 'device') {
 			undoColumn = { side, previous, applied: JSON.stringify(next) };
 		}
 	}
@@ -832,8 +852,14 @@
 		clearWorkbenchApplyNotice();
 	}
 
-	function swapPanels() {
+	function swapPanels(event: MouseEvent) {
 		clearWorkbenchApplyNotice();
+		if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+			(event.currentTarget as HTMLElement).querySelector('svg')?.animate(
+				[{ transform: 'rotate(0)' }, { transform: 'rotate(180deg)' }],
+				{ duration: 300, easing: 'cubic-bezier(.2,.8,.28,1.25)' }
+			);
+		}
 		const nextA = cloneUiStats(calculator.statsB);
 		const nextB = cloneUiStats(calculator.statsA);
 		calculator.statsA = nextA;
@@ -1944,10 +1970,6 @@
 		return (event.currentTarget as HTMLInputElement).value;
 	}
 
-	function statInputId(panelId: string, key: StatKey, index: 0 | 1) {
-		return `${panelId}-${key}-${index === 0 ? 'flat' : 'percent'}`;
-	}
-
 	function panelLabel(panelId: WorkbenchPanelId) {
 		return panelId === 'base' ? 'Base' : `Change ${panelId.toUpperCase()}`;
 	}
@@ -1989,7 +2011,7 @@
 		const cleaned = cleanNumericText(value ?? '');
 		const numericValue = Number(cleaned);
 		const focused = focusedStatInput === inputId;
-		const invalid = cleaned !== '' && !Number.isFinite(numericValue) && !(focused && ['-', '.', '-.'].includes(cleaned));
+		const invalid = cleaned !== '' && !Number.isFinite(numericValue);
 
 		return {
 			displayValue: displayOverlayValue(value, panelId),
@@ -1999,17 +2021,19 @@
 			hasContent: draftValue !== '' || cleaned !== '',
 			invalid,
 			showDisplayOverlay: !focused && cleaned !== '' && !invalid,
-			showPercentSuffix: index === 1
+			showPercentSuffix: index === 1 && !(focused && draftValue.trimEnd().endsWith('%'))
 		};
 	}
 
-	function focusStatInput(inputId: string, event: FocusEvent) {
-		focusedStatInput = inputId;
+	function focusStatInput(field: StatField, event: FocusEvent) {
+		focusedField = field;
 		(event.currentTarget as HTMLInputElement).select();
 	}
 
 	function blurStatInput() {
-		focusedStatInput = '';
+		const draft = draftStatInputs[focusedStatInput];
+		if (draft && incompleteNumber(cleanNumericText(draft))) setDraftStatInput(focusedStatInput, '');
+		focusedField = null;
 		if (workspaceMode === 'live-edit') void saveLiveBuildNow();
 	}
 
@@ -2042,34 +2066,33 @@
 		setStat(stats, key, index, inputId, nextValue);
 	}
 
-	function moveStatFocus(panelId: string, key: StatKey, index: 0 | 1, direction: 1 | -1) {
-		const currentIndex = STAT_KEYS.indexOf(key);
-		for (let offset = currentIndex + direction; offset >= 0 && offset < STAT_KEYS.length; offset += direction) {
-			const nextKey = STAT_KEYS[offset];
-			if (index === 1 && PERCENTLESS_STATS.has(nextKey)) continue;
-			const nextInput = document.getElementById(statInputId(panelId, nextKey, index)) as HTMLInputElement | null;
-			if (nextInput) {
-				nextInput.focus();
-				nextInput.select();
-				return;
-			}
-		}
+	function moveStatFocus(id: string | null | undefined) {
+		if (!id) return;
+		const input = document.getElementById(id);
+		input?.focus({ preventScroll: true });
+		input?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 
-	function handleStatKeydown(
-		event: KeyboardEvent,
-		panelId: string,
-		key: StatKey,
-		index: 0 | 1
-	) {
+	function toggleSign() {
+		if (!focusedField || focusedField.panelId === 'base' || readOnlyWorkspace) return;
+		const { panelId, key, index } = focusedField;
+		const stats = panelId === 'a' ? calculator.statsA : calculator.statsB;
+		const text = cleanNumericText(inputDraftValue(focusedStatInput, stats[key][index]));
+		setStat(stats, key, index, focusedStatInput, text.startsWith('-') ? text.slice(1) : '-' + text);
+	}
+
+	function handleStatKeydown(event: KeyboardEvent) {
+		if (event.isComposing) return;
 		if (event.key === 'Escape') {
-			(event.currentTarget as HTMLInputElement).blur();
+			if (searchOpen) document.querySelector<HTMLInputElement>('#stat-search')?.select();
+			else (event.currentTarget as HTMLInputElement).blur();
 			return;
 		}
-		if (event.isComposing || !['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
+		if (!['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
 		event.preventDefault();
 		const backwards = event.key === 'ArrowUp' || (event.key === 'Enter' && event.shiftKey);
-		moveStatFocus(panelId, key, index, backwards ? -1 : 1);
+		if (!backwards && !nextId && event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();
+		else moveStatFocus(backwards ? previousId : nextId);
 	}
 
 	function cellImpactFor(panelId: WorkbenchPanelId, key: StatKey, index: 0 | 1) {
@@ -2393,12 +2416,14 @@
 			<div class="build-title-row">
 				{#if readOnlyWorkspace}
 					<h1 class="build-title"><span title={displayedBuildTitle}>{displayedBuildTitle}</span></h1>
-				{:else if editingTitle}
-					<form class="title-form" onsubmit={(event) => { event.preventDefault(); finishRename(); }}>
+				{:else if titleAction}
+					<form class="title-form" onsubmit={(event) => { event.preventDefault(); finishTitleEdit(); }}>
 						<Input id="build-name" aria-label="Build name" bind:value={newTitle} maxlength={MAX_LOCAL_BUILD_NAME_LENGTH}
-							onkeydown={(event) => { if (event.key === 'Escape') finishRename(false); }} />
-						<Button type="submit" size="icon" aria-label="Save name" disabled={!newTitle.trim()}><CheckIcon /></Button>
-						<Button variant="outline" size="icon" aria-label="Cancel rename" onclick={() => finishRename(false)}><XIcon /></Button>
+							onkeydown={(event) => { if (!event.isComposing && event.key === 'Escape') finishTitleEdit(false); }} />
+						<Button type="submit" size={titleAction === 'new' ? 'default' : 'icon'} aria-label={titleAction === 'new' ? 'Create build' : 'Save name'} disabled={!newTitle.trim()}>
+							{#if titleAction === 'new'}Create{:else}<CheckIcon />{/if}
+						</Button>
+						<Button variant="outline" size="icon" aria-label={titleAction === 'new' ? 'Cancel new build' : 'Cancel rename'} onclick={() => finishTitleEdit(false)}><XIcon /></Button>
 					</form>
 				{:else}
 					<h1>
@@ -2408,7 +2433,7 @@
 							</Popover.Trigger>
 							<Popover.Content align="start" class="w-60 gap-1 p-1.5">
 								{#if workspaceMode === 'device'}
-									<Button id="rename-build" variant="ghost" class="justify-start" onclick={() => { titleOpen = false; startRename(); }}>
+									<Button id="rename-build" variant="ghost" class="justify-start" onclick={() => startTitleEdit('rename')}>
 										<PencilIcon /> Rename build
 									</Button>
 								{/if}
@@ -2416,7 +2441,7 @@
 									<FoldersIcon /> My builds
 								</Button>
 								{#if workspaceMode === 'device'}
-									<Button variant="ghost" class="justify-start" onclick={() => { titleOpen = false; createDeviceBuild('Untitled build'); startRename(); }}>
+									<Button variant="ghost" class="justify-start" onclick={() => startTitleEdit('new')}>
 										<PlusIcon /> New build
 									</Button>
 									<Separator />
@@ -2454,11 +2479,17 @@
 						</Popover.Trigger>
 						<Popover.Content
 							align="start" sideOffset={8} class="w-80 max-w-[calc(100vw-2rem)] gap-0 p-1"
+							onOpenAutoFocus={(event) => {
+								if (touch.current) {
+									event.preventDefault();
+									document.getElementById('class-options')?.focus({ preventScroll: true });
+								}
+							}}
 							data-collaboration-target={parameterCollaborationTarget('class-preset')}
 						>
-							<Command.Root label="Class presets">
+							<Command.Root id="class-options" tabindex={-1} label="Class presets" value={selectedClassPreset ?? ''} loop>
 								<Command.Input placeholder="Search classes…" />
-								<Command.List class="max-h-[min(44dvh,22rem)]">
+								<Command.List class="max-h-[min(44dvh,22rem)] overscroll-contain">
 									<Command.Empty>No matching classes</Command.Empty>
 									<Command.Group>
 										{#each Object.keys(CLASS_PRESETS) as preset (preset)}
@@ -2506,13 +2537,18 @@
 				<section id="stats" class="stats-panel" data-collaboration-target="workbench" aria-label="Character stats" class:compact>
 					<div class="table-actions">
 						{#if searchOpen}
+							{@const count = groups.reduce((sum, group) => sum + group.keys.length, 0)}
 							<div class="search-line">
 								<SearchIcon />
-								<input id="stat-search" type="search" placeholder="Find a stat" aria-label="Find a stat" bind:value={search}
+								<input id="stat-search" type="search" placeholder="Find a stat" aria-label="Find a stat" autocomplete="off" enterkeyhint="go" bind:value={search}
 									onkeydown={(event) => {
+										if (event.isComposing) return;
 										if (event.key === 'Escape') { event.preventDefault(); toggleSearch(); }
 										if (event.key === 'Enter') document.querySelector<HTMLInputElement>('.stat-row input')?.focus();
 									}} />
+								<span class="search-count" role="status">
+									{count} {count === 1 ? 'stat' : 'stats'}
+								</span>
 							</div>
 						{:else}
 							<div class="filters">
@@ -2522,7 +2558,7 @@
 						{/if}
 						{@render collaborationPanelMarker('workbench')}
 						<div class="table-buttons">
-							<Button id="toggle-search" variant="ghost" size="icon" aria-label={searchOpen ? 'Close search' : 'Search stats'} title="Search stats (/)" onclick={toggleSearch}>
+							<Button id="toggle-search" variant="ghost" size="icon" aria-label={searchOpen ? 'Close search' : 'Search stats'} title={searchOpen ? 'Close search (Esc)' : 'Search stats (/)'} onclick={toggleSearch}>
 								{#if searchOpen}<XIcon />{:else}<SearchIcon />{/if}
 							</Button>
 							<Separator orientation="vertical" />
@@ -2595,15 +2631,14 @@
 							</div>
 						</div>
 						{#each groups as group (group.label)}
-							{@const closed = !query && !comparisonOnly && collapsed.includes(group.label)}
-							{#if group.label !== 'Core stats' && !query && !comparisonOnly}
-								<button class="stat-category" aria-expanded={!closed} onclick={() => {
-									collapsed = closed ? collapsed.filter(name => name !== group.label) : [...collapsed, group.label];
+							{#if group.label !== 'Core stats' && !searchOpen && !comparisonOnly}
+								<button class="stat-category" aria-expanded={!group.collapsed} onclick={() => {
+									collapsed = group.collapsed ? collapsed.filter(name => name !== group.label) : [...collapsed, group.label];
 								}}>
 									{group.label} <ChevronDownIcon />
 								</button>
 							{/if}
-							{#if !closed}
+							{#if !group.collapsed}
 								{#each group.keys as key (key)}
 									<div class="stat-grid stat-row">
 										<div class="stat-name">{statLabels[key]}</div>
@@ -2652,6 +2687,11 @@
 			</footer>
 		</div>
 
+		{#if touch.current && focusedField && !readOnlyWorkspace}
+			<StatEditBar field={focusedField} label={statLabels[focusedField.key]}
+				{previousId} {nextId} onMove={moveStatFocus} onSign={toggleSign}
+				onDone={() => document.getElementById(focusedStatInput)?.blur()} />
+		{/if}
 	</Tooltip.Provider>
 </main>
 {/if}
@@ -2697,6 +2737,7 @@
 			<p>Enter your current stats in <strong>Base</strong> or import a screenshot. On mobile, tap the numbers under a stat name to edit them.</p>
 			<p>Enter only what each upgrade adds or removes in <strong>Change A</strong> and <strong>Change B</strong>. Use a minus sign for losses.</p>
 			<p>For a bonus of 300 plus 5%, enter <strong>300</strong> in the first field and <strong>5</strong> in the % field.</p>
+			<p>Search accepts abbreviations like <strong>ATK</strong> and <strong>CDMG</strong>. Press Enter to edit the first match and Escape to return to search.</p>
 			<Separator />
 			<h3 class="font-display text-xl font-bold">Keyboard shortcuts</h3>
 			{#each shortcuts as shortcut (shortcut[0])}
@@ -2711,8 +2752,15 @@
 <Sheet.Root bind:open={combatOpen}>
 	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-[min(100vw,30rem)]">
 		<Sheet.Header class="border-b p-5">
-			<Sheet.Title>Combat settings</Sheet.Title>
-			<Sheet.Description>Adjust how skills, attacks and enemies contribute to damage.</Sheet.Description>
+			<div class="flex items-center gap-3">
+				{#if selectedClassPreset}<ClassPortrait art={selectedClassArt} />{/if}
+				<div class="flex min-w-0 flex-col gap-1">
+					<Sheet.Title>Combat settings</Sheet.Title>
+					<Sheet.Description>
+						{selectedClassPreset ? selectedClassPreset + ' · ' : ''}{TARGETS[calculator.settings.target].label.replace(/^\[.*?\] /, '')}
+					</Sheet.Description>
+				</div>
+			</div>
 		</Sheet.Header>
 		<div id="parameters" data-collaboration-target="parameters" class="px-5 pt-4 pb-6" inert={readOnlyWorkspace}>
 			<div class="mb-5 flex items-center gap-2">
@@ -2722,18 +2770,30 @@
 					<Popover.Trigger>
 						{#snippet child({ props })}
 							<Button {...props} variant="secondary" size="sm" class="ml-auto">
-								Presets <ChevronDownIcon data-icon="inline-end" />
+								{activeFactorPreset?.label ?? 'Presets'} <ChevronDownIcon data-icon="inline-end" />
 							</Button>
 						{/snippet}
 					</Popover.Trigger>
-					<Popover.Content align="end" class="w-56 gap-1 p-1.5">
+					<Popover.Content align="end" class="w-64 max-w-[calc(100vw-2rem)] gap-1 p-1.5">
+						{#if selectedClassPreset}
+							{@const name = selectedClassPreset}
+							<Button variant="ghost" class="justify-start" disabled={!classPresetCustomized}
+								onclick={() => {
+									calculator.settings = applyClassPreset(calculator.settings, name);
+									presetsOpen = false;
+								}}>
+								<RotateCcwIcon /> Restore {selectedClassArt.label} preset
+							</Button>
+							<Separator />
+						{/if}
 						{#each QUICK_FACTOR_PRESETS as preset (preset.label)}
-							<Button variant="ghost" class="justify-start"
+							<Button variant="ghost" class="justify-between" aria-pressed={activeFactorPreset === preset}
 								onclick={() => {
 									calculator.settings = applyQuickPreset(calculator.settings, preset);
 									presetsOpen = false;
 								}}>
 								{preset.label}
+								{#if activeFactorPreset === preset}<CheckIcon />{/if}
 							</Button>
 						{/each}
 					</Popover.Content>
@@ -2750,16 +2810,29 @@
 					{/each}
 				</Field.Group>
 				<Separator />
-				{@render sliderControl('Boss', calculator.settings.bossWeight, 'bossWeight', 0, 1, 0.025)}
-				{@render sliderControl('Summon', calculator.settings.summonWeight, 'summonWeight', 0, 1, 0.025)}
-				{@render sliderControl('Back / melee', calculator.settings.backWeight, 'backWeight', 0, 1, 0.025)}
-				{@render binaryWeightControl('Minimum damage', calculator.settings.minWeight, 'minWeight', [0, 0.5])}
+				<div class="flex flex-col gap-3">
+					<div class="mb-1 flex items-center gap-2">
+						<h3 class="font-display text-xl font-semibold">Damage weights</h3>
+						{@render help('Damage weights', 'Boss weight sets the split between normal enemies and bosses. Summon weight sets the split between direct and summon attacks. Back and melee bonuses share one weight. Minimum damage sets how much of the damage range to average in.')}
+					</div>
+					{@render sliderControl('Boss', calculator.settings.bossWeight, 'bossWeight', 0, 1, 0.025)}
+					{@render sliderControl('Summon', calculator.settings.summonWeight, 'summonWeight', 0, 1, 0.025)}
+					{@render sliderControl('Back / melee', calculator.settings.backWeight, 'backWeight', 0, 1, 0.025)}
+					{@render binaryWeightControl('Minimum damage', calculator.settings.minWeight, 'minWeight', [0, 0.5])}
+				</div>
 			</div>
 		</div>
 		<Sheet.Footer class="sticky bottom-0 mt-auto flex-row items-center justify-between border-t bg-popover px-5 py-4">
 			<div class="flex flex-col gap-1">
 				<span class="text-xs text-muted-foreground">{results.heading} · {results.label}</span>
 				<strong class="font-display text-2xl font-bold tracking-tight tabular-nums">{results.value}</strong>
+				{#if results.hasChanges}
+					<div class="combat-gains">
+						{#each results.bars as bar (bar.id)}
+							<span data-panel={bar.id}><ChangeGem side={bar.id} />{bar.id.toUpperCase()} {bar.value}</span>
+						{/each}
+					</div>
+				{/if}
 			</div>
 			<Button onclick={() => combatOpen = false}>Done</Button>
 		</Sheet.Footer>
@@ -3086,11 +3159,13 @@
 	{@const state = inputState(panelId, stats[key][index], inputId, index)}
 	{@const cellImpact = cellImpactFor(panelId, key, index)}
 	{@const label = `${panelLabel(panelId)} ${statLabels[key]} ${index === 0 ? 'flat' : 'percent'}`}
+	{@const valueHint = state.displayValue ? ` · ${state.displayValue}${index === 1 ? '%' : ''}` : ''}
+	{@const positiveDraft = state.focused && panelId !== 'base' && Number(cleanNumericText(state.draftValue)) > 0 && !state.draftValue.includes('+')}
 	<div
 		class="stat-cell"
 		data-filled={state.filled}
 		data-percent={index === 1}
-		data-long={state.displayValue.length > (index === 1 ? 4 : 8)}
+		data-long={state.displayValue.length > (index === 1 ? 5 : 9)}
 		data-invalid={state.invalid}
 		data-collaboration-target={collaborationFieldTarget}
 	>
@@ -3100,21 +3175,24 @@
 			type="text"
 			readonly={readOnlyWorkspace}
 			inputmode="decimal"
+			enterkeyhint={neighborId({ panelId, key, index }, visibleKeys, 1) ? 'next' : 'done'}
 			autocomplete="off"
 			placeholder={state.focused ? '' : '–'}
 			value={state.draftValue}
 			aria-label={label}
 			aria-invalid={state.invalid}
 			aria-describedby={state.invalid ? `${inputId}-error` : undefined}
-			title={cellImpact ? `${label} · Average gain ${formatDisplayIncrease(cellImpact.value)}` : label}
+			title={label + valueHint + (cellImpact ? ` · Average gain ${formatDisplayIncrease(cellImpact.value)}` : '')}
 			class={state.showDisplayOverlay ? 'formatted' : ''}
-			onfocus={(event) => focusStatInput(inputId, event)}
+			onfocus={(event) => focusStatInput({ panelId, key, index }, event)}
 			onblur={blurStatInput}
-			onkeydown={(event) => handleStatKeydown(event, panelId, key, index)}
+			onkeydown={handleStatKeydown}
 			onpaste={(event) => !readOnlyWorkspace && handleStatPaste(event, stats, key, index, inputId)}
 			oninput={(event) => setStat(stats, key, index, inputId, inputValue(event))}
 		/>
-		{#if state.showDisplayOverlay}
+		{#if state.focused && !state.invalid && panelId !== 'base'}
+			<span class="entry-frame" aria-hidden="true">{positiveDraft ? '+' : ''}<span>{state.draftValue}</span></span>
+		{:else if state.showDisplayOverlay}
 			<span class="numeric-overlay" aria-hidden="true">{state.displayValue}</span>
 		{/if}
 		{#if state.showPercentSuffix}
@@ -3122,14 +3200,6 @@
 		{/if}
 		{#if state.invalid}
 			<span id={`${inputId}-error`} class="cell-error">Enter a number</span>
-		{/if}
-		{#if state.focused && panelId !== 'base' && !readOnlyWorkspace}
-			<button type="button" class="change-sign" tabindex="-1" aria-label={`Change sign for ${label}`}
-				onpointerdown={(event) => event.preventDefault()}
-				onclick={() => {
-					const text = cleanNumericText(state.draftValue);
-					setStat(stats, key, index, inputId, text.startsWith('-') ? text.slice(1) : '-' + text);
-				}}>±</button>
 		{/if}
 		{#if state.hasContent && !readOnlyWorkspace}
 			<button type="button" tabindex="-1" aria-label={`Clear ${label}`} class="clear-cell"
@@ -3163,7 +3233,7 @@
 	options: number[]
 )}
 	<fieldset
-		class="relative flex flex-col gap-2"
+		class="relative flex flex-col"
 		data-collaboration-target={weightCollaborationTarget(key)}
 	>
 		{@render collaborationFieldMarker(weightCollaborationTarget(key))}
@@ -3201,13 +3271,13 @@
 	step: number
 )}
 	<div
-		class="relative flex flex-col gap-2"
+		class="weight-slider relative flex flex-col"
 		data-collaboration-target={weightCollaborationTarget(key)}
 	>
 		{@render collaborationFieldMarker(weightCollaborationTarget(key))}
 		<div class="flex items-center justify-between gap-2 text-sm">
 			<span>{label}</span>
-			<span class="text-sm text-muted-foreground tabular-nums">{formatPercent(value)}</span>
+			<span class="weight-value text-sm text-muted-foreground tabular-nums">{formatPercent(value)}</span>
 		</div>
 		<Slider
 			aria-label={label}
