@@ -1,14 +1,27 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { RadioGroup, Select } from 'bits-ui';
+	import BookOpenIcon from '@lucide/svelte/icons/book-open';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
+	import CrownIcon from '@lucide/svelte/icons/crown';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
+	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+	import FlaskConicalOffIcon from '@lucide/svelte/icons/flask-conical-off';
+	import FlaskRoundIcon from '@lucide/svelte/icons/flask-round';
+	import LayersIcon from '@lucide/svelte/icons/layers';
+	import PartyPopperIcon from '@lucide/svelte/icons/party-popper';
+	import Redo2Icon from '@lucide/svelte/icons/redo-2';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import SearchXIcon from '@lucide/svelte/icons/search-x';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
+	import UsersRoundIcon from '@lucide/svelte/icons/users-round';
 	import XIcon from '@lucide/svelte/icons/x';
 	import {
 		buffs,
 		formatBuffStats,
-		STAT_LABELS,
 		setChoiceBuff,
 		setSingleBuff,
 		toggleBuffTier,
@@ -16,125 +29,261 @@
 		type SelectedBuffs,
 		type StatKey
 	} from '$lib/calculator/model.js';
-	import { Badge } from '$lib/components/ui/badge/index.js';
+	import { statMatches } from '$lib/calculator/stat-editor.js';
+	import PocketHeader from '$lib/components/pocket-header.svelte';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 	import * as Empty from '$lib/components/ui/empty/index.js';
 	import * as Field from '$lib/components/ui/field/index.js';
 	import * as InputGroup from '$lib/components/ui/input-group/index.js';
-	import * as NativeSelect from '$lib/components/ui/native-select/index.js';
 	import * as Sheet from '$lib/components/ui/sheet/index.js';
 
 	type Props = {
 		open?: boolean;
 		selected: SelectedBuffs;
 		activeCount: number;
+		statLabels: Record<StatKey, string>;
 		marker?: Snippet;
 		average: string;
 		gain: string;
 		onChange: (next: SelectedBuffs) => void;
 		onOpenChange?: (open: boolean) => void;
 	};
-
-	let { open = $bindable(false), selected, activeCount, marker, average, gain, onChange, onOpenChange }: Props = $props();
+	let { open = $bindable(false), selected, activeCount, statLabels, marker, average, gain, onChange, onOpenChange }: Props = $props();
 
 	type BuffGroup = Record<string, Partial<NumericStats>>;
 	const number = new Intl.NumberFormat('en-US', { signDisplay: 'always' });
+	const icons: Record<string, typeof FlaskConicalIcon> = {
+		Minimal: FlaskConicalIcon, Midterm: FlaskRoundIcon, Maxed: CrownIcon,
+		Event: PartyPopperIcon, Party: UsersRoundIcon, Skillbooks: BookOpenIcon
+	};
 
-	function buffInfo(stats: Partial<NumericStats>) {
+	function buffInfo(name: string, stats: Partial<NumericStats>) {
 		const effects = Object.entries(stats).map(([key, [flat, percent]]) => ({
-			label: STAT_LABELS[key as StatKey].replace(/ (\w)/g, (word) => word.toLowerCase()),
+			key: key as StatKey,
 			value: [flat && number.format(flat), percent && number.format(percent) + '%'].filter(Boolean).join(' / ')
 		}));
-		return { detail: formatBuffStats(stats), effects };
+		return { name, detail: formatBuffStats(stats), effects };
 	}
-
+	type Buff = ReturnType<typeof buffInfo>;
 	const catalog = buffs as unknown as Record<string, Record<string, BuffGroup>>;
 	const cleared = toggleBuffTier({}, 'Clear');
 	const tiers = Object.entries(catalog).map(([name, { single, ...choices }]) => ({
 		name,
+		icon: icons[name] ?? FlaskConicalIcon,
 		preset: toggleBuffTier(cleared, name)[name],
-		singles: Object.entries(single).map(([label, stats]) => ({ label, ...buffInfo(stats) })),
+		singles: Object.entries(single).map(([name, stats]) => buffInfo(name, stats)),
 		choices: Object.entries(choices).map(([label, options]) => ({
 			label,
-			options: Object.entries(options).map(([name, stats]) => ({ name, ...buffInfo(stats) }))
+			options: Object.entries(options).map(([name, stats]) => buffInfo(name, stats))
 		}))
 	}));
 
 	const id = $props.id();
+	const buffControl = '[role=checkbox], [data-select-trigger]';
+	const narrow = new MediaQuery('(max-width: 38rem)');
+	const touch = new MediaQuery('(pointer: coarse)');
 	let searchInput = $state<HTMLInputElement | null>(null);
-	let title = $state<HTMLElement | null>(null);
+	let searchButton = $state<HTMLButtonElement | null>(null);
+	let title = $state<HTMLHeadingElement | null>(null);
+	let undoButton = $state<HTMLButtonElement | null>(null);
+	let redoButton = $state<HTMLButtonElement | null>(null);
 	let list: HTMLDivElement;
 	let query = $state('');
-	let tierFilter = $state('');
-	let activeOnly = $state(false);
-	let undo = $state.raw<{ before: SelectedBuffs; after: string } | null>(null);
+	let searchOpen = $state(false);
+	let tierFilter = $state('All tiers');
+	let scope = $state('all');
+	const activeOnly = $derived(scope === 'active');
+	const terms = $derived(query.toLowerCase().replaceAll(',', '').trim().split(/\s+/).filter(Boolean));
 
-	const terms = $derived(query.trim().toLowerCase().replaceAll(',', '').split(/\s+/));
-
-	function matches(...values: string[]) {
-		const text = values.join(' ').toLowerCase();
-		return terms.every((term) => text.includes(term));
+	function matches(item: Buff, tier: string, group = '') {
+		if (!terms.length) return true;
+		const text = [tier, group, item.name, item.detail].join(' ').toLowerCase();
+		return terms.every((term) => text.includes(term) || item.effects.some(({ key }) => statMatches(key, '', term)));
 	}
 
-	const results = $derived.by(() => {
-		return tiers.filter(({ name }) => !tierFilter || tierFilter === name).map((tier) => {
-			const current = selected[tier.name];
-			const checked = current.single as Record<string, boolean>;
-			const singles = tier.singles.map((item) => ({ ...item, active: checked[item.label] }));
-			const choices = tier.choices.map((group) => {
-				const value = current[group.label] as string;
-				const option = group.options.find((item) => item.name === value);
-				const matching = group.options.filter((item) =>
-					matches(tier.name, group.label, item.name, item.detail)
-				);
-				return { ...group, value, option, matching, filtered: matching.length !== group.options.length };
-			});
-			return {
-				...tier,
-				presetActive: JSON.stringify(current) === JSON.stringify(tier.preset),
-				count: singles.filter((item) => item.active).length + choices.filter((group) => group.option).length,
-				singles: singles.filter((item) =>
-					(!activeOnly || item.active) && matches(tier.name, item.label, item.detail)
-				),
-				choices: choices.filter((group) => group.matching.length &&
-					(!activeOnly || (group.option && group.matching.includes(group.option)))
-				)
-			};
-		}).filter((tier) => tier.singles.length || tier.choices.length);
-	});
+	const counts = $derived(tiers.map(({ name, singles, choices }) => {
+		const current = selected[name];
+		const checked = current.single as Record<string, boolean>;
+		const count = singles.filter((item) => checked[item.name]).length +
+			choices.filter((group) => current[group.label] !== 'None').length;
+		return { name, count };
+	}));
+	const results = $derived(tiers.flatMap((tier, index) => {
+		if (tierFilter !== 'All tiers' && tierFilter !== tier.name) return [];
+		const current = selected[tier.name];
+		const checked = current.single as Record<string, boolean>;
+		const singles = tier.singles.filter((item) =>
+			(!activeOnly || checked[item.name]) && matches(item, tier.name)
+		);
+		const choices = tier.choices.flatMap((group) => {
+			const value = current[group.label] as string;
+			const option = group.options.find((item) => item.name === value);
+			const matching = group.options.filter((item) => matches(item, tier.name, group.label));
+			if (!matching.length || (activeOnly && (!option || !matching.includes(option)))) return [];
+			// Keep the current choice visible even when a search matches a different option.
+			const alternatives = option && !matching.includes(option) ? [option, ...matching] : matching;
+			const suggestions = matching.length < group.options.length && (!option || !matching.includes(option))
+				? matching : [];
+			return [{ label: group.label, value, option, alternatives, suggestions }];
+		});
+		if (!singles.length && !choices.length) return [];
+		return [{
+			...tier, singles, choices, checked, count: counts[index].count,
+			presetActive: JSON.stringify(current) === JSON.stringify(tier.preset)
+		}];
+	}));
+	const resultCount = $derived(results.reduce((n, tier) => n + tier.singles.length + tier.choices.length, 0));
 
 	function resetFilters() {
-		tierFilter = '';
-		activeOnly = false;
+		tierFilter = 'All tiers';
+		scope = 'all';
 		query = '';
+		searchOpen = false;
 	}
 
 	function resetPosition() {
 		list.scrollTop = 0;
 	}
 
+	async function findBuff() {
+		searchOpen = true;
+		await tick();
+		searchInput?.select();
+	}
+
+	async function closeSearch() {
+		query = '';
+		searchOpen = false;
+		resetPosition();
+		await tick();
+		(searchButton ?? searchInput)?.focus();
+	}
+
+	// Discard the local history when the shared build changes elsewhere.
+	let history = $state.raw<SelectedBuffs[]>([]);
+	let cursor = $state(-1);
+	const currentHistory = $derived(cursor >= 0 && JSON.stringify(selected) === JSON.stringify(history[cursor]));
+	const canUndo = $derived(currentHistory && cursor > 0);
+	const canRedo = $derived(currentHistory && cursor < history.length - 1);
+
 	function changeOpen(next: boolean) {
 		if (!next) {
 			resetFilters();
-			undo = null;
+			history = [];
+			cursor = -1;
 		}
 		onOpenChange?.(next);
 	}
 
-	function replaceBuffs(next: SelectedBuffs) {
-		// Only offer Undo while the live build still has the selection we applied.
-		undo = { before: selected, after: JSON.stringify(next) };
+	async function replaceBuffs(next: SelectedBuffs) {
+		const trigger = document.activeElement;
+		const controls = activeOnly ? Array.from(list.querySelectorAll<HTMLElement>(buffControl)) : [];
+		const index = controls.findIndex((control) => control.matches(':focus, [data-state=open]'));
+		const past = currentHistory ? history.slice(0, cursor + 1) : [selected];
+		history = [...past.slice(-20), next];
+		cursor = history.length - 1;
 		onChange(next);
+		await tick();
+		if (!open) return;
+		// Bulk actions disable themselves. Keep the next keyboard shortcut in the sheet.
+		if (trigger?.matches(':disabled')) undoButton?.focus({ preventScroll: true });
+		// Removing an active buff also removes its row in the Active view.
+		if (index < 0 || controls[index].isConnected) return;
+		const neighbor = controls[index + 1] ?? controls[index - 1];
+		(neighbor ?? list.querySelector('button') ?? title)?.focus();
+	}
+
+	async function step(direction: -1 | 1) {
+		if (direction === -1 ? !canUndo : !canRedo) return;
+		const trigger = document.activeElement;
+		cursor += direction;
+		onChange(history[cursor]);
+		await tick();
+		if (open && (!trigger?.isConnected || trigger.matches(':disabled'))) {
+			(direction === -1 ? redoButton : undoButton)?.focus({ preventScroll: true });
+		}
+	}
+
+	function shortcuts(event: KeyboardEvent) {
+		if (event.isComposing || event.defaultPrevented || event.altKey || event.target === searchInput) return;
+		if (event.ctrlKey || event.metaKey) {
+			const key = event.key.toLowerCase();
+			if (key !== 'z' && !(event.ctrlKey && key === 'y')) return;
+			event.preventDefault();
+			void step(key === 'y' || event.shiftKey ? 1 : -1);
+		} else if (event.key === '/') {
+			event.preventDefault();
+			void findBuff();
+		}
 	}
 </script>
 
-{#snippet effects(id: string, items: ReturnType<typeof buffInfo>['effects'])}
-	<span {id} class="effects">
-		{#each items as item (item.label)}
-			<span>{item.label} <b>{item.value}</b></span>
+{#snippet effects(items: Buff['effects'], descriptionId?: string)}
+	<span id={descriptionId} class="effects">
+		{#each items as item (item.key)}
+			<span>{statLabels[item.key]} <b>{item.value}</b></span>
 		{/each}
 	</span>
+{/snippet}
+
+{#snippet picker(
+	label: string, value: string, onChange: (next: string) => void,
+	group?: { key: string; options: Buff[]; active: boolean }
+)}
+	{@const valueId = (group?.key ?? id + '-tier') + '-value'}
+	<Select.Root type="single" {value} onValueChange={onChange} loop scrollAlignment="center">
+		<Select.Trigger
+			id={group?.key}
+			aria-label={group ? undefined : 'Filter by tier'}
+			aria-describedby={group?.active ? valueId + ' ' + group.key + '-stats' : valueId}
+			class={group ? 'buff-choice' : 'tier-filter'}
+		>
+			{#if !group}<LayersIcon />{/if}
+			<span id={valueId} class="truncate">{value}</span>
+			<ChevronDownIcon />
+		</Select.Trigger>
+		<Select.Portal>
+			<Select.Content
+				class="pocket-menu buff-menu"
+				data-kind={group ? 'buff' : 'tier'}
+				align={group ? 'start' : 'end'}
+				sideOffset={5}
+				collisionPadding={10}
+			>
+				<Select.ScrollUpButton class="buff-scroll"><ChevronUpIcon /></Select.ScrollUpButton>
+				<Select.Viewport class="buff-options">
+					<Select.Group aria-label={label}>
+						{@const empty = group ? 'None' : 'All tiers'}
+						<Select.Item value={empty}>
+							{#if !group}<LayersIcon />{/if}
+							{empty}
+							{#if !group}<span class="tier-amount">{activeCount} active</span>{/if}
+							{#if value === empty}<CheckIcon />{/if}
+						</Select.Item>
+						{#if group}
+							{#each group.options as option (option.name)}
+								<Select.Item value={option.name}>
+									<span class="flex flex-col gap-0.5">{option.name}{@render effects(option.effects)}</span>
+									{#if value === option.name}<CheckIcon />{/if}
+								</Select.Item>
+							{/each}
+						{:else}
+							{#each counts as tier (tier.name)}
+								{@const Icon = icons[tier.name]}
+								<Select.Item value={tier.name}>
+									<Icon />{tier.name}
+									<span class="tier-amount">{tier.count} active</span>
+									{#if value === tier.name}<CheckIcon />{/if}
+								</Select.Item>
+							{/each}
+						{/if}
+					</Select.Group>
+				</Select.Viewport>
+				<Select.ScrollDownButton class="buff-scroll"><ChevronDownIcon /></Select.ScrollDownButton>
+			</Select.Content>
+		</Select.Portal>
+	</Select.Root>
 {/snippet}
 
 <Sheet.Root bind:open onOpenChange={changeOpen}>
@@ -142,38 +291,65 @@
 		side="right"
 		class="data-[side=right]:w-[min(100vw,48rem)] data-[side=right]:sm:max-w-none"
 		data-collaboration-target="buffs"
+		onkeydown={shortcuts}
+		onEscapeKeydown={(event) => {
+			if (!query && !(narrow.current && searchOpen)) return;
+			event.preventDefault();
+			void closeSearch();
+		}}
 		onOpenAutoFocus={(event) => {
-			if (title && window.matchMedia('(pointer: coarse)').matches) {
-				event.preventDefault();
-				title.focus();
-			}
+			event.preventDefault();
+			(touch.current || narrow.current ? title : searchInput)?.focus({ preventScroll: true });
 		}}
 	>
-		<Sheet.Header class="shrink-0 px-4 pb-3 pr-14 pt-5 sm:px-6 sm:pr-16">
-			<div class="flex flex-wrap items-center gap-2">
-				<Sheet.Title bind:ref={title} tabindex={-1}>Buffs</Sheet.Title>
-				<span class="active-count" aria-live="polite"><Badge variant="secondary">{activeCount} active</Badge></span>
-				{@render marker?.()}
-			</div>
-			<Sheet.Description>Buffed base average <strong class="font-semibold text-foreground tabular-nums">{average}</strong> <span class="text-positive tabular-nums">({gain})</span></Sheet.Description>
-		</Sheet.Header>
+		<PocketHeader title="Buffs" character="Pop Star" bind:ref={title} extra={marker}>
+			<span class="buff-average" aria-live="polite">
+				<span title="Average base damage with buffs"><span>Buffed</span> avg.</span>
+				{#key average}<strong>{average}</strong>{/key}
+				<b class:neutral={!activeCount}>{gain}</b>
+			</span>
+		</PocketHeader>
 
-		<Field.Group class="grid shrink-0 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 px-4 pb-3 sm:grid-cols-[1fr_9rem_auto] sm:px-6 sm:pb-5">
-			<Field.Field class="col-span-full min-w-0 sm:col-span-1">
-				<InputGroup.Root class="rounded-md">
+		<div class="buff-tools">
+			<RadioGroup.Root class="filters" aria-label="Show buffs" orientation="horizontal" bind:value={scope} onValueChange={resetPosition}>
+				<RadioGroup.Item value="all">All buffs</RadioGroup.Item>
+				<RadioGroup.Item value="active">Active <b>{activeCount}</b></RadioGroup.Item>
+			</RadioGroup.Root>
+			{@render picker('Tier', tierFilter, (next) => { tierFilter = next; resetPosition(); })}
+			{#if narrow.current}
+				<Button
+					bind:ref={searchButton}
+					variant="ghost"
+					size="icon"
+					aria-label={searchOpen || query ? 'Close search' : 'Search buffs'}
+					aria-expanded={searchOpen || !!query}
+					onclick={searchOpen || query ? closeSearch : findBuff}
+				>
+					{#if searchOpen || query}<XIcon />{:else}<SearchIcon />{/if}
+				</Button>
+			{/if}
+			{#if !narrow.current || searchOpen || query}
+				<InputGroup.Root class="buff-search">
 					<InputGroup.Input
 						bind:ref={searchInput}
 						bind:value={query}
 						aria-label="Search buffs by name or stat"
 						placeholder="Search by name or stat"
 						oninput={resetPosition}
+						onkeydown={(event) => {
+							if (event.isComposing || !['Enter', 'ArrowDown'].includes(event.key)) return;
+							event.preventDefault();
+							list.querySelector<HTMLElement>(buffControl)?.focus();
+						}}
+						enterkeyhint="search"
 						autocomplete="off"
 					/>
 					<InputGroup.Addon><SearchIcon /></InputGroup.Addon>
 					{#if query}
 						<InputGroup.Addon align="inline-end">
+							<span class="search-count" role="status">{resultCount} {resultCount === 1 ? 'match' : 'matches'}</span>
 							<InputGroup.Button
-								size="icon-xs"
+								size="icon-sm"
 								aria-label="Clear search"
 								onclick={() => { query = ''; resetPosition(); searchInput?.focus(); }}
 							>
@@ -182,31 +358,18 @@
 						</InputGroup.Addon>
 					{/if}
 				</InputGroup.Root>
-			</Field.Field>
-			<Field.Field class="min-w-0">
-				<NativeSelect.Root aria-label="Filter by tier" bind:value={tierFilter} onchange={resetPosition}>
-					<NativeSelect.Option value="">All tiers</NativeSelect.Option>
-					{#each tiers as tier (tier.name)}
-						<NativeSelect.Option value={tier.name}>{tier.name}</NativeSelect.Option>
-					{/each}
-				</NativeSelect.Root>
-			</Field.Field>
-			<Field.Field orientation="horizontal" class="gap-2">
-				<Checkbox id="{id}-active" class="size-5 after:pointer-events-none" bind:checked={activeOnly} onCheckedChange={resetPosition} />
-				<Field.Label for="{id}-active" class="cursor-pointer py-2">Active only</Field.Label>
-			</Field.Field>
-		</Field.Group>
+			{/if}
+		</div>
 
-		<div bind:this={list} class="buff-list flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-4 pb-5 sm:px-6">
+		<div bind:this={list} class="buff-list">
 			{#each results as tier (tier.name)}
-				<Field.Set class="min-w-0 gap-3" aria-labelledby="{id}-{tier.name}">
+				<Field.Set class="min-w-0 gap-0" aria-labelledby="{id}-{tier.name}">
 					<Field.Legend class="mb-0 w-full">
-						<span class="tier-bar flex flex-wrap items-center gap-2">
-							<span class="mr-auto flex items-center gap-2">
-								<span id="{id}-{tier.name}" class="tier-name">{tier.name}</span>
-								<span class="text-xs text-muted-foreground tabular-nums max-[23rem]:sr-only">{tier.count} active</span>
-							</span>
-							{#if !query.trim() && !activeOnly}
+						<span class="tier-bar">
+							<tier.icon />
+							<span id="{id}-{tier.name}" class="tier-name">{tier.name}</span>
+							<span class="tier-amount">{tier.count} active</span>
+							{#if !terms.length && !activeOnly}
 								<Button
 									size="sm"
 									variant="ghost"
@@ -227,23 +390,20 @@
 
 					{#if tier.singles.length}
 						<Field.Group class="grid grid-cols-1 gap-y-0 sm:grid-cols-2 sm:gap-x-5">
-							{#each tier.singles as item (item.label)}
-								{@const key = [id, tier.name, item.label].join('-').replaceAll(' ', '-')}
-								<Field.Field
-									orientation="horizontal"
-									class="buff-row min-w-0 items-start gap-2.5 border-b pl-2 transition-colors"
-								>
+							{#each tier.singles as item (item.name)}
+								{@const key = [id, tier.name, item.name].join('-').replaceAll(' ', '-')}
+								<Field.Field orientation="horizontal" class="buff-row">
 									<Checkbox
 										id={key}
-										class="mt-3 size-5 after:pointer-events-none"
-										checked={item.active}
+										class="size-5 after:pointer-events-none"
+										checked={tier.checked[item.name]}
 										aria-labelledby="{key}-title"
 										aria-describedby="{key}-stats"
-										onCheckedChange={(value) => replaceBuffs(setSingleBuff(selected, tier.name, item.label, value))}
+										onCheckedChange={(value) => replaceBuffs(setSingleBuff(selected, tier.name, item.name, value))}
 									/>
-									<Field.Label for={key} class="min-w-0 cursor-pointer flex-col items-start gap-1 py-3 pr-2">
-										<span id="{key}-title" class="font-semibold">{item.label}</span>
-										{@render effects(key + '-stats', item.effects)}
+									<Field.Label for={key} class="min-w-0 cursor-pointer flex-col items-start gap-0.5">
+										<span id="{key}-title" class="font-semibold">{item.name}</span>
+										{@render effects(item.effects, key + '-stats')}
 									</Field.Label>
 								</Field.Field>
 							{/each}
@@ -251,43 +411,27 @@
 					{/if}
 
 					{#if tier.choices.length}
-						<Field.Group class="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2 sm:gap-x-5">
+						<Field.Group class="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-2 sm:gap-x-5">
 							{#each tier.choices as group (group.label)}
 								{@const key = [id, tier.name, group.label].join('-').replaceAll(' ', '-')}
+								{@const choose = (name: string) => replaceBuffs(setChoiceBuff(selected, tier.name, group.label, name))}
 								<Field.Field class="min-w-0 gap-1.5">
 									<Field.Label for={key}>{group.label}</Field.Label>
-									<NativeSelect.Root
-										id={key}
-										value={group.value}
-										aria-describedby={group.option ? key + '-stats' : undefined}
-										onchange={(event) => replaceBuffs(setChoiceBuff(selected, tier.name, group.label, event.currentTarget.value))}
-									>
-										<NativeSelect.Option value="None">None</NativeSelect.Option>
-										{#if group.option && !group.matching.includes(group.option)}
-											<NativeSelect.Option value={group.option.name}>{group.option.name}</NativeSelect.Option>
-										{/if}
-										{#each group.matching as item (item.name)}
-											<NativeSelect.Option value={item.name}>{item.name}</NativeSelect.Option>
-										{/each}
-									</NativeSelect.Root>
+									{@render picker(group.label, group.value, choose, { key, options: group.alternatives, active: !!group.option })}
 									{#if group.option}
-										{@render effects(key + '-stats', group.option.effects)}
+										{@render effects(group.option.effects, key + '-stats')}
 									{/if}
-									{#if group.filtered && (!group.option || !group.matching.includes(group.option))}
-										{#if group.matching.length <= 2}
-											{#each group.matching as match (match.name)}
-												<Button
-													size="sm"
-													variant="secondary"
-													onclick={() => {
-														replaceBuffs(setChoiceBuff(selected, tier.name, group.label, match.name));
-														document.getElementById(key)?.focus();
-													}}
-												>Choose {match.name}</Button>
-											{/each}
-										{:else}
-											<span class="text-sm text-muted-foreground">{group.matching.length} matching options</span>
-										{/if}
+									{#if group.suggestions.length > 2}
+										<span class="text-sm text-muted-foreground">{group.suggestions.length} matching options</span>
+									{:else}
+										{#each group.suggestions as match (match.name)}
+											<Button
+												size="sm"
+												variant="secondary"
+												class="h-auto min-h-8 whitespace-normal"
+												onclick={() => { choose(match.name); document.getElementById(key)?.focus(); }}
+											>Choose {match.name}</Button>
+										{/each}
 									{/if}
 								</Field.Field>
 							{/each}
@@ -297,29 +441,30 @@
 			{:else}
 				<Empty.Root>
 					<Empty.Header>
-						<Empty.Media variant="icon"><SearchXIcon /></Empty.Media>
+						<Empty.Media variant="icon">
+							{#if activeOnly && !activeCount}<FlaskConicalOffIcon />{:else}<SearchXIcon />{/if}
+						</Empty.Media>
 						<Empty.Title>{activeOnly && !activeCount ? 'No active buffs' : 'No matching buffs'}</Empty.Title>
 						<Empty.Description>
 							{activeOnly && !activeCount ? 'Show all buffs to pick one.' : 'Try a different name, stat or tier.'}
 						</Empty.Description>
 					</Empty.Header>
-					<Button variant="outline" onclick={() => { resetFilters(); searchInput?.focus(); }}>Show all buffs</Button>
+					<Button variant="outline" onclick={() => { resetFilters(); resetPosition(); title?.focus(); }}>Show all buffs</Button>
 				</Empty.Root>
 			{/each}
 		</div>
 
-		<Sheet.Footer class="shrink-0 flex-row flex-wrap items-center border-t px-4 py-3 sm:px-6 sm:py-4">
+		<Sheet.Footer class="buff-footer shrink-0 flex-row items-center border-t">
 			<Button variant="ghost" disabled={!activeCount} onclick={() => replaceBuffs(cleared)}>
 				<EraserIcon data-icon="inline-start" />
 				Clear all<span class="sr-only"> {activeCount} active buffs</span>
 			</Button>
-			{#if undo && JSON.stringify(selected) === undo.after}
-				{@const before = undo.before}
-				<Button variant="outline" onclick={() => { onChange(before); undo = null; }}>
-					<Undo2Icon data-icon="inline-start" />
-					Undo
-				</Button>
-			{/if}
+			<Button bind:ref={undoButton} variant="outline" size="icon" aria-label="Undo" aria-keyshortcuts="Control+z Meta+z" title="Undo buff change" disabled={!canUndo} onclick={() => step(-1)}>
+				<Undo2Icon />
+			</Button>
+			<Button bind:ref={redoButton} variant="outline" size="icon" aria-label="Redo" aria-keyshortcuts="Control+Shift+z Meta+Shift+z Control+y" title="Redo buff change" disabled={!canRedo} onclick={() => step(1)}>
+				<Redo2Icon />
+			</Button>
 			<Sheet.Close>
 				{#snippet child({ props })}
 					<Button {...props} class="ml-auto sm:px-6">Done</Button>
@@ -330,22 +475,64 @@
 </Sheet.Root>
 
 <style>
-	.active-count :global([data-slot='badge']) {
-		background: var(--pocket);
-		color: var(--pocket-ink);
-		font-weight: 650;
-		font-variant-numeric: tabular-nums;
-	}
+	.buff-average { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem .42rem; font-variant-numeric: tabular-nums; }
+	.buff-average > span::first-letter { text-transform: uppercase; }
+	.buff-average strong { color: var(--foreground); font-weight: 675; animation: update-average .16s ease-out; }
+	@keyframes update-average { from { opacity: .7; translate: 0 2px; } }
+	.buff-average b { color: var(--positive); font-weight: 615; }
+	.buff-average b.neutral { color: var(--muted-foreground); }
 
-	.tier-bar {
-		border-top: 2px solid var(--foreground);
+	.buff-tools {
+		margin-inline: var(--sheet-pad);
+		padding-block: .8rem;
+		border-block: 2px solid var(--foreground);
 		border-bottom: 1px solid var(--border);
-		padding: .625rem 0;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: .75rem;
 	}
+	.buff-tools :global(.filters button[aria-checked=true]) { color: var(--primary-foreground); background: var(--primary); }
+	.buff-tools :global(.filters button[aria-checked=true] b) { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
+	.buff-tools :global(.buff-search) { background: var(--muted); border-radius: .55rem; flex: 1; min-width: 12rem; }
+	.buff-tools :global(.buff-search:not(:focus-within)) { border-color: var(--border); }
+	.buff-tools :global(.buff-search:focus-within) { background: var(--card); }
+	.buff-tools :global(.buff-search input) { font-size: .875rem; }
+	.buff-tools .search-count { font-size: .75rem; white-space: nowrap; }
 
-	.tier-name {
-		font: 680 1.125rem/1.2 var(--font-display);
-		letter-spacing: -.025em;
+	.buff-list {
+		min-height: 0;
+		flex: 1;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 0 var(--sheet-pad) 1.5rem;
+		scroll-padding-block: .5rem;
+	}
+	.buff-list :global(fieldset + fieldset) { margin-top: 1.75rem; }
+	.buff-list :global([data-slot=empty-icon]) { background: var(--highlight); }
+	.buff-list :global([data-slot=empty-title]) { font: 680 1.25rem/1.3 var(--font-display); letter-spacing: -.03em; }
+	.buff-list :global([data-slot=field-group]) { container-type: normal; }
+	.tier-bar { display: flex; align-items: center; gap: .45rem; border-bottom: 1px solid var(--border); padding: .7rem 0; }
+	.tier-name { font: 700 1.25rem/1.2 var(--font-display); letter-spacing: -.035em; }
+	.tier-amount { margin-right: auto; font: 500 .8rem/1.25 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--muted-foreground); white-space: nowrap; }
+	.tier-bar :global(svg) { width: 1.1rem; height: 1.1rem; stroke-width: 1.85; color: var(--muted-foreground); }
+	.buff-list :global(.buff-row) {
+		position: relative;
+		min-width: 0;
+		border-bottom: 1px solid var(--border);
+		align-items: flex-start;
+		padding: .75rem .5rem;
+		gap: .65rem;
+		transition: background-color .14s, box-shadow .14s;
+	}
+	.buff-list :global(.buff-row label)::after { content: ''; position: absolute; inset: 0; }
+	.buff-list :global(.buff-row [role=checkbox]) { z-index: 1; transition: background-color .15s, border-color .15s; }
+	.buff-list :global(.buff-row [role=checkbox][aria-checked=false]) { background: var(--card); border-color: var(--input); }
+	.buff-list :global(.buff-row [role=checkbox][aria-checked=true] svg) { animation: check-buff .18s ease-out; }
+	@keyframes check-buff { from { transform: scale(.5); } }
+	.buff-list :global(.buff-row:focus-within) { background: var(--highlight); box-shadow: inset 3px 0 var(--ring); }
+	@media (hover:hover) {
+		.buff-list :global(.buff-row:hover) { background: var(--highlight); box-shadow: inset 3px 0 var(--ring); }
 	}
 
 	.effects {
@@ -357,21 +544,71 @@
 		line-height: 1.5;
 		font-weight: 450;
 	}
-
-	.effects b {
-		white-space: nowrap;
-		color: var(--foreground);
-		font: 520 .8125rem/1.5 var(--font-mono);
-		letter-spacing: -.035em;
+	.effects b { white-space: nowrap; color: var(--foreground); font: 530 .8125rem/1.5 var(--font-mono); letter-spacing: -.035em; }
+	:global(.buff-choice), :global(.tier-filter) {
+		display: flex;
+		align-items: center;
+		gap: .4rem;
+		border-radius: .55rem;
+		min-height: 2.25rem;
+		min-width: 0;
+		font-size: .875rem;
+		font-weight: 540;
+		padding-inline: .7rem;
+		transition: background-color .14s, border-color .14s;
 	}
-
-	/* Avoid inline-size containment collapsing the grid inside a flex fieldset on resize. */
-	.buff-list :global([data-slot='field-group']) {
-		container-type: normal;
+	:global(.tier-filter) { margin-left: auto; }
+	:global(.tier-filter:hover), :global(.tier-filter[data-state=open]) { background: var(--muted); }
+	:global(.buff-choice) { background: var(--card); border: 1px solid var(--input); justify-content: space-between; }
+	:global(.buff-choice:is(:hover, [data-state=open])) { border-color: var(--quiet); }
+	:global(:is(.buff-choice, .tier-filter) svg) { width: 1rem; height: 1rem; flex: none; color: var(--muted-foreground); }
+	:global(:is(.buff-choice, .tier-filter) svg:last-child) { transition: transform .16s; }
+	:global(:is(.buff-choice, .tier-filter)[data-state=open] svg:last-child) { transform: rotate(180deg); }
+	:global(.buff-menu) { width: var(--bits-select-anchor-width); }
+	:global(.buff-menu[data-kind=tier]) { width: 15rem; }
+	:global(.buff-options) {
+		max-height: min(48dvh, 24rem, var(--bits-select-content-available-height) - 3.5rem);
+		overscroll-behavior: contain;
+		mask-image: linear-gradient(transparent, black var(--start, 0%), black var(--end, 100%), transparent);
 	}
+	:global(.buff-scroll + .buff-options) { --start: .75rem; }
+	:global(.buff-options:has(+ .buff-scroll)) { --end: calc(100% - .75rem); }
+	:global(.buff-scroll) { display: grid; place-items: center; height: 1.25rem; cursor: pointer; }
+	:global(.buff-menu [role=option] svg:last-child) { color: var(--foreground); margin-left: auto; }
+	:global(.buff-menu[data-kind=tier] [role=option]:not([data-selected])) { padding-right: 2.2rem; }
+	:global(.buff-menu) .tier-amount { margin-inline: auto 0; }
+	:global(.buff-menu[data-kind=tier] [role=option] svg:last-child) { margin-left: 0; }
+	:global(.buff-footer) { padding-inline: var(--sheet-pad); padding-top: .9rem; }
 
-	.buff-list :global(.buff-row:is(:hover, :focus-within)) {
-		background: var(--highlight);
-		box-shadow: inset 3px 0 var(--ring);
+	@container sheet (width < 38rem) {
+		.buff-tools { gap: .5rem; padding-block: .625rem; }
+		.buff-tools :global(.filters) { gap: .12rem; }
+		.buff-tools :global(.filters button) { padding-inline: .65rem; }
+		.buff-tools :global(.buff-search) { flex-basis: 100%; }
+		.buff-tools :global(.buff-search input) { font-size: 1rem; }
+		:global(.tier-filter) { padding-inline: .45rem; }
+		.tier-bar { gap: .36rem; }
+		.tier-bar :global(button) { padding-inline: .6rem; }
+		.tier-bar :global(svg) { width: 1rem; height: 1rem; }
+	}
+	@container sheet (width < 25rem) {
+		:global(.tier-filter svg:first-child) { display: none; }
+		.buff-tools { gap: .25rem; row-gap: .5rem; }
+		.buff-tools :global(.filters button), :global(.tier-filter) { padding-inline: .5rem; font-size: .8125rem; }
+	}
+	@container sheet (width < 22rem) {
+		.buff-average > span span { display: none; }
+		.tier-bar :global(svg) { display: none; }
+		.tier-bar { gap: .25rem; }
+		.tier-name { font-size: 1.08rem; }
+		.tier-amount { font-size: .72rem; }
+		.buff-tools :global(.filters button), .tier-bar :global(button), :global(.tier-filter) { padding-inline: .35rem; }
+		.buff-tools :global(.filters button), :global(.tier-filter) { gap: .25rem; }
+		:global(.buff-footer) { gap: .35rem; }
+	}
+	@media (max-height: 30rem) {
+		.buff-tools { padding-block: .4rem; }
+		:global(.buff-footer) { padding-block: .4rem max(.4rem, env(safe-area-inset-bottom)); }
+		.tier-bar { padding-block: .4rem; }
 	}
 </style>

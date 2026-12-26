@@ -1,0 +1,219 @@
+/* Shared controls for Pocket's side sheets and floating menus. */
+[data-slot=sheet-content] {
+	--sheet-pad: 1.5rem;
+	container: sheet / inline-size;
+	letter-spacing: -.015em;
+	border-color: var(--border);
+}
+@media (max-width: 40rem) {
+	[data-slot=sheet-content] { --sheet-pad: 1rem; }
+}
+[data-slot=sheet-content] > [data-slot=sheet-close] {
+	top: .8rem;
+	right: .8rem;
+	background: color-mix(in srgb,var(--popover) 88%, transparent);
+	box-shadow: 0 0 0 1px var(--border), var(--control-shadow);
+	border-radius: 50%;
+}
+[data-slot=sheet-close]:hover { background: var(--secondary); }
+[data-slot=sheet-close] svg { transition: transform .2s; }
+[data-slot=sheet-close]:hover svg { transform: rotate(8deg); }
+[data-slot=sheet-footer] {
+	padding-bottom: max(1rem,env(safe-area-inset-bottom));
+}
+.pocket-tabs[data-slot=tabs-list] {
+	display: flex;
+	align-items: center;
+	justify-content: start;
+	flex: none;
+	padding: .75rem 0;
+	height: auto;
+	gap: .28rem;
+	width: auto;
+	border-radius: 0;
+	border-block: 2px solid var(--foreground);
+	border-bottom: 1px solid var(--border);
+	background: transparent;
+}
+.pocket-tabs [data-slot=tabs-trigger] {
+	height: 2.2rem;
+	gap: .45rem;
+	font-size: .875rem;
+	font-weight: 585;
+	letter-spacing: -.025em;
+	border-radius: .52rem;
+	padding: 0 .84rem;
+	flex: none;
+	color: var(--muted-foreground);
+	transition: color .14s, background .14s, scale .12s;
+}
+.pocket-tabs [data-slot=tabs-trigger]:hover { color: var(--foreground); background: var(--muted); }
+.pocket-tabs [data-slot=tabs-trigger][data-state=active] {
+	color: var(--primary-foreground);
+	background: var(--primary);
+	box-shadow: none;
+}
+.pocket-tabs [data-slot=tabs-trigger]:active { scale: .97; }
+@container sheet (width < 28rem) {
+	.pocket-tabs [data-slot=tabs-trigger] { padding-inline: .65rem; gap: .3rem; }
+}
+@container sheet (width < 22rem) {
+	.pocket-tabs [data-slot=tabs-trigger] { font-size: .8125rem; padding-inline: .55rem; }
+}
+
+.buff-mode {
+	display: inline-flex;
+	align-items: center;
+	white-space: nowrap;
+	font-size: .875rem;
+	font-weight: 525;
+	gap: .3rem;
+	color: var(--muted-foreground);
+	padding: .35rem;
+	margin: -.35rem;
+	border-radius: .42rem;
+	transition: background .14s,color .14s;
+}
+.buff-mode svg { width: 1.05rem; height: 1.05rem; }
+.buff-mode:hover, .buff-mode[aria-expanded=true] { color: var(--foreground); background: var(--muted); }
+.buff-mode svg, .target-control svg:last-child, .preset-options svg:last-child { transition: transform .18s ease; }
+:is(.buff-mode, .target-control button, .preset-options)[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.pocket-menu, [data-slot=popover-content] {
+	background: var(--popover);
+	color: var(--popover-foreground);
+	border-radius: .875rem;
+	border: 1px solid var(--border);
+	box-shadow: 0 10px 32px rgb(30 25 22 / 12%), 0 2px 5px rgb(30 25 22 / 4%);
+}
+.pocket-menu {
+	z-index: 50;
+	max-width: calc(100vw - 1.25rem);
+	max-height: min(80dvh,var(--bits-select-content-available-height, var(--bits-dropdown-menu-content-available-height, 80dvh)));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: .375rem;
+	font-size: .875rem;
+	font-weight: 515;
+	letter-spacing: -.015em;
+	transform-origin: var(--bits-dropdown-menu-content-transform-origin, var(--bits-select-content-transform-origin, top center));
+}
+.pocket-menu[data-state=open] { animation: open-menu .16s cubic-bezier(.2,.72,.32,1); }
+@keyframes open-menu { from { opacity: 0; transform: scale(.975) translateY(-3px); } }
+.pocket-menu :is([role=menuitem],[role=option]) {
+	display: flex;
+	align-items: center;
+	padding: .48rem .65rem;
+	min-height: 2.4rem;
+	gap: .62rem;
+	cursor: pointer;
+	border-radius: .52rem;
+	outline: none;
+	transition: background .1s;
+}
+.pocket-menu svg {
+	flex: none;
+	width: 1rem;
+	height: 1rem;
+	stroke-width: 1.8;
+	color: var(--muted-foreground);
+}
+.pocket-menu [data-highlighted] { background: var(--highlight); }
+.pocket-menu [aria-selected=true] { font-weight: 645; }
+.pocket-menu :is([data-highlighted],[aria-selected=true]) svg { color: inherit; }
+.pocket-menu [data-disabled] { opacity: .48; pointer-events: none; }
+.pocket-menu [data-dropdown-menu-separator] { height: 1px; background: var(--border); margin: .32rem .42rem; }
+.pocket-menu .danger, .pocket-menu .danger svg { color: var(--destructive); }
+.pocket-menu .danger[data-highlighted] { background: color-mix(in srgb,var(--destructive) 9%,transparent); }
+.menu-caption {
+	display: block;
+	font-weight: 565;
+	color: var(--muted-foreground);
+	padding: .32rem .65rem;
+	font-size: .78rem;
+}
+@media (pointer: coarse) {
+	.pocket-menu :is([role=menuitem],[role=option]) { min-height: 2.75rem; }
+}
+.pocket-menu .target-tier, .menu-count {
+	font-size: .75rem;
+	font-variant-numeric: tabular-nums;
+	padding: .1rem .4rem;
+	border-radius: .34rem;
+	letter-spacing: -.01em;
+	background: var(--secondary);
+}
+.menu-count { margin-left: auto; }
+.pocket-menu .target-tier { width: 3.25rem; text-align: center; }
+.pocket-menu [aria-selected=true] .target-tier { background: var(--pocket); color: var(--pocket-ink); }
+.pocket-menu .recent-build .avatar { width: 1.75rem; height: 1.75rem; }
+.menu-gems { margin-left: auto; display: inline-flex; align-items: center; gap: .16rem; --gem-size: 1.125rem; }
+.menu-gems svg { width: .76rem; height: .76rem; }
+.pocket-menu .menu-caption:has(span) { display: flex; justify-content: space-between; }
+
+.shared-status, .shared-title {
+	display: flex;
+	align-items: center;
+	gap: .4rem;
+	padding-inline: .4rem;
+	font-size: .81rem;
+	font-weight: 560;
+}
+.shared-status { color: var(--muted-foreground); }
+.shared-status svg { width: 1rem; height: 1rem; }
+.shared-title {
+	display: block;
+	max-width: 14rem;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font: 700 1rem var(--font-display);
+	letter-spacing: -.02em;
+}
+body:has(.edit-bar) .shared-tools { visibility: hidden; }
+@media (max-width: 40rem) {
+	.shared-tools {
+		width: fit-content;
+		bottom: max(.65rem, env(safe-area-inset-bottom));
+	}
+	.shared-tools .shared-title { display: none; }
+	.shared-status { width: 100%; justify-content: center; }
+	.shared-tools [data-slot=button] { font-size: .8125rem; }
+}
+.snapshot-card { overflow: hidden; }
+.snapshot-card::before {
+	content: '';
+	display: block;
+	height: .75rem;
+	background: radial-gradient(#e55646 1px,transparent 1.25px) 0 0/6px 6px,var(--pocket);
+}
+[data-slot=alert-dialog-content] {
+	border-radius: 1.1rem;
+	width: min(calc(100vw - 2rem),25rem);
+	max-height: calc(100dvh - 2rem);
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	letter-spacing: -.015em;
+}
+[data-slot=alert-dialog-content] [data-slot=alert-dialog-title] { font-size: 1.48rem; line-height: 1.16; }
+[data-slot=alert-dialog-description] { line-height: 1.55; }
+[data-slot=alert-dialog-footer] .text-destructive { color: white; background: #bf2840; }
+[data-slot=alert-dialog-footer] .text-destructive:hover { background: #a32436; }
+@media (max-height: 30rem) {
+	[data-slot=sheet-content] { overflow-y: auto; }
+	[data-slot=sheet-content] > [data-slot=tabs],
+	[data-slot=sheet-content] [role=tabpanel] { min-height: max-content; }
+}
+
+[data-slot=alert-dialog-footer] button { min-height: 2.52rem; }
+[data-slot=sheet-overlay][data-state=open] { animation: shade-in .17s ease-out; }
+[data-slot=sheet-overlay][data-state=closed] { animation: shade-in .14s ease-in reverse; }
+@keyframes shade-in { from { opacity: 0; } }
+[data-slot=sheet-content][data-state=open] { animation-duration: .23s; animation-timing-function: cubic-bezier(.16,.8,.3,1); }
+[data-slot=sheet-content][data-state=closed] { animation-duration: .15s; animation-timing-function: ease-in; }
+[data-slot=sheet-content] { scrollbar-width: thin; }
+[data-slot=sheet-content] [role=tabpanel] { scrollbar-width: thin; overscroll-behavior-y: contain; }
+[data-slot=sheet-content] [role=tabpanel][data-state=active] { animation: panel-in .18s ease-out; }
+@keyframes panel-in { from { opacity: .55; translate: 0 2px; } }
+@media (max-height: 30rem) {
+	[data-slot=sheet-content] [role=tabpanel] { overscroll-behavior-y: auto; }
+}

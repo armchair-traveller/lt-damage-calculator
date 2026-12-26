@@ -1,3 +1,4 @@
+@import './pocket-tools.css';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-svelte/tailwind.css';
@@ -234,8 +235,8 @@
 .tool-rail .mascot { height: 3.25rem; margin-bottom: 1rem; }
 .mascot img { width: 3rem; transition: transform .25s cubic-bezier(.17,1,.56,1.5); }
 .mascot:hover img { transform: rotate(-8deg) scale(1.08); }
-.tool-rail > button:not(.mascot,[aria-current]):hover { background: var(--secondary); color: var(--foreground); }
-.tool-rail > button[aria-current] { background: var(--primary); color: var(--primary-foreground); }
+.tool-rail > button:not(.mascot,[aria-current],[aria-expanded=true]):hover { background: var(--secondary); color: var(--foreground); }
+.tool-rail > button:is([aria-current],[aria-expanded=true]) { background: var(--primary); color: var(--primary-foreground); }
 .tool-rail > button:active { scale: .95; }
 .tool-rail svg { width: 1.375rem; height: 1.375rem; stroke-width: 1.8; }
 .rail-foot { margin-top: auto; display: grid; gap: .7rem; }
@@ -251,7 +252,7 @@
 	z-index: 30;
 }
 .topbar-inner, .brand, .quick-verdict, .quick-verdict span, .save-status, .build-title-row,
-.build-title, .title-form, .build-controls, .build-controls > button, .target-control label,
+.build-title, .title-form, .build-controls, .build-controls > button, .target-control #target,
 .table-actions, .table-buttons, .filters, .filters button, .search-line, .app-footer, .table-foot,
 .workbench-notice, .no-edits, .stat-category, .table-foot button {
 	display: flex;
@@ -333,7 +334,7 @@
 	gap: 1rem;
 	font-size: .9375rem;
 }
-.build-controls > *, .target-control label, #class-preset {
+.build-controls > *, .target-control #target, #class-preset {
 	position: relative;
 	display: flex;
 	align-items: center;
@@ -361,13 +362,11 @@
 	stroke-width: 1.8;
 	color: var(--muted-foreground);
 }
-#class-preset, .target-control label, .build-controls > button { padding-inline-start: .5rem; padding-block: 0; border: none; }
+#class-preset, .target-control #target, .build-controls > button { padding-inline-start: .5rem; padding-block: 0; border: none; }
 #class-preset { margin-inline: -.5rem; padding-inline-end: .5rem; flex-shrink: 1; }
 #class-preset svg:last-child, .target-control svg:last-child { transition: transform .18s ease; }
 #class-preset[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 #class-preset svg:last-child, .target-control svg:last-child { width: 1rem; height: 1rem; }
-.target-control select { position: absolute; inset: 0 0 0 .4rem; width: calc(100% - 1rem); opacity: 0; }
-.target-control:has(:focus-visible) label { outline: 2px solid var(--ring); outline-offset: .18rem; }
 .build-controls > :hover svg { color: var(--foreground); }
 .build-controls > button:hover, .target-control:hover { background: var(--muted); }
 .build-controls .combat-button { padding-inline-end: .65rem; }
@@ -646,16 +645,6 @@ input:placeholder-shown ~ .suffix { color: var(--quiet); font-weight: 445; }
 .combat-power-panel svg { width: 1rem; height: 1rem; }
 .combat-power-panel details[open] summary svg { transform: rotate(180deg); }
 
-.equivalence-input { display: grid; grid-template-columns: auto minmax(0, 8rem); justify-content: start; gap: 1rem; }
-.equivalence-table thead { color: var(--muted-foreground); background: var(--muted); }
-.equivalence-table th, .equivalence-table td { padding-block: .62rem; white-space: normal; }
-.equivalence-table th { height: 2.6rem; }
-.equivalence-table td:not(:first-child) { white-space: nowrap; }
-@media (max-width: 30rem) {
-	.equivalence-table th, .equivalence-table td { padding-inline: .35rem; font-size: .8rem; }
-	.equivalence-table tr > :first-child { overflow-wrap: anywhere; }
-}
-
 @container stats (width < 48rem) {
 	.stat-table { --pad: .42rem; --font-size: .8125rem; --stat-size: .8125rem; }
 	.stat-grid { grid-template-columns: 1.03fr 1.24fr repeat(2,1.2fr) .75fr; }
@@ -809,8 +798,8 @@ input:placeholder-shown ~ .suffix { color: var(--quiet); font-weight: 445; }
 	.tool-rail .mascot,.rail-foot, .save-status, .share-build[data-slot] span, .copy-build .desktop-copy { display: none; }
 	#calculator-workspace:has(.edit-bar) .tool-rail { visibility: hidden; }
 	.tool-rail > button { height: 100%; width: 20%; max-width: 5rem; position: relative; }
-	.tool-rail > button[aria-current] { background: none; color: var(--foreground); }
-	.tool-rail > button[aria-current]::before { position: absolute; content: ''; inset: -1px 19% auto; height: 3px; background: var(--foreground); }
+	.tool-rail > button:is([aria-current],[aria-expanded=true]) { background: none; color: var(--foreground); }
+	.tool-rail > button:is([aria-current],[aria-expanded=true])::before { position: absolute; content: ''; inset: -1px 19% auto; height: 3px; background: var(--foreground); }
 	.tool-rail > button:focus-visible { outline-offset: -3px; }
 	.small-screen { display: inline; }
 	.brand img { display: block; }
@@ -834,7 +823,7 @@ input:placeholder-shown ~ .suffix { color: var(--quiet); font-weight: 445; }
 	.build-controls { font-size: .875rem; gap: 1rem; margin-block: .45rem .62rem; }
 	.build-controls > * { height: 2.15rem; }
 	.build-controls > :not(:last-child) { padding-right: .875rem; }
-	.build-controls > button, #class-preset, .target-control label { padding-inline-start: 0; gap: .4rem; }
+	.build-controls > button, #class-preset, .target-control #target { padding-inline-start: 0; gap: .4rem; }
 	#class-preset { margin: 0; padding-right: 0; max-width: 45vw; }
 	.build-controls > :not(:last-child)::after { inset-block: .4rem; }
 	.quick-verdict ~ .share-build { margin-left: auto; }
@@ -854,7 +843,7 @@ input:placeholder-shown ~ .suffix { color: var(--quiet); font-weight: 445; }
 	.build-controls > :not(:last-child) { padding-right: .65rem; }
 	.build-controls .buffs-button, .build-controls .combat-button { flex: none; }
 	.build-controls .combat-button { padding-right: .16rem; }
-	.build-controls > button, #class-preset, .target-control label { gap: .25rem; }
+	.build-controls > button, #class-preset, .target-control #target { gap: .25rem; }
 	.build-controls svg, #class-preset svg, #class-preset svg:last-child, .target-control svg:last-child { width: .985rem; height: .985rem; }
 	.build-controls .class-control { flex: 0 1 auto; max-width: 41%; }
 	.build-controls .target-control { flex: 0 1 auto; }
@@ -908,7 +897,7 @@ input:placeholder-shown ~ .suffix { color: var(--quiet); font-weight: 445; }
 }
 .dark [data-slot=slider-track] { background: var(--input); }
 #calculator-workspace.read-only .class-control { pointer-events: none; }
-.read-only #class-preset { opacity: 1; }
+.read-only #class-preset, .read-only #target { opacity: 1; }
 .read-only .class-control svg:last-child, .read-only .target-control svg:last-child { display: none; }
 .read-only input[readonly] { pointer-events: none; }
 @media (max-width: 53rem) {

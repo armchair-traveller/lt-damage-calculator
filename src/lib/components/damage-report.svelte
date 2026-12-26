@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
+	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
+	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import CrownIcon from '@lucide/svelte/icons/crown';
 	import InfoIcon from '@lucide/svelte/icons/info';
@@ -9,6 +11,8 @@
 	import type { calculateDashboard } from '$lib/calculator/model.js';
 	import * as Sheet from '$lib/components/ui/sheet/index.js';
 	import * as Popover from '$lib/components/ui/popover/index.js';
+	import PocketHeader from './pocket-header.svelte';
+	import BuffMode from './buff-mode.svelte';
 	import ClassPortrait from './class-portrait.svelte';
 	import ChangeGem from './change-gem.svelte';
 	import CombatPowerPanel from './combat-power-panel.svelte';
@@ -28,7 +32,6 @@
 	} = $props();
 
 	const columns = ['base', 'a', 'b'] as const;
-	const modes = ['With buffs', 'No buffs'] as const;
 </script>
 
 {#snippet margin(compact = false)}
@@ -50,14 +53,7 @@
 {#snippet gains()}
 	<div class="report-head">
 		<h2>Damage gain</h2>
-		<label class="mode">
-			<span class="sr-only">Calculate damage</span>
-			{view.mode}
-			<ChevronDownIcon />
-			<select bind:value={() => view.mode, (value) => buffed = value === modes[0]}>
-				{#each modes as mode (mode)}<option>{mode}</option>{/each}
-			</select>
-		</label>
+		<BuffMode bind:buffed />
 	</div>
 	{#each view.bars as bar (bar.id)}
 		<div class="gain" data-panel={bar.id}>
@@ -154,10 +150,10 @@
 			{@render buffTable()}
 		</details>
 	{/if}
-	<div class="mt-6 flex flex-wrap justify-between gap-3 text-sm font-medium text-muted-foreground">
-		<button class="underline underline-offset-4" onclick={() => { open = false; showAudit(); }}>Stats and defenses</button>
+	<div class="report-actions">
+		<button onclick={() => { open = false; showAudit(); }}><ListChecksIcon /> Stats and defenses</button>
 		{#if showBuffs}
-			<button class="underline underline-offset-4" onclick={() => { open = false; showBuffs?.(); }}>Edit buffs</button>
+			<button onclick={() => { open = false; showBuffs?.(); }}><FlaskConicalIcon /> Edit buffs</button>
 		{/if}
 	</div>
 {/snippet}
@@ -189,12 +185,9 @@
 </aside>
 
 <Sheet.Root bind:open>
-	<Sheet.Content side="right" class="overflow-y-auto px-5 pb-8 data-[side=right]:w-[min(100vw,28rem)] data-[side=right]:sm:max-w-none">
-		<Sheet.Header class="border-b px-0 pb-4 pt-5">
-			<Sheet.Title>Damage breakdown</Sheet.Title>
-			<Sheet.Description>{view.heading} · {view.label} · {view.value}</Sheet.Description>
-		</Sheet.Header>
-		<div class="report pt-4">{@render breakdown()}</div>
+	<Sheet.Content side="right" class="overflow-y-auto pb-8 data-[side=right]:w-[min(100vw,28rem)] data-[side=right]:sm:max-w-none">
+		<PocketHeader title="Damage" character={art}>{view.label} · {view.value}</PocketHeader>
+		<div class="report mx-(--sheet-pad) border-t-2 border-foreground pt-5">{@render breakdown()}</div>
 	</Sheet.Content>
 </Sheet.Root>
 
@@ -260,16 +253,12 @@
 	.amount.long { font-size: 9.65cqw; }
 	@keyframes bump { from { transform: translateY(.08em); opacity: .74; } }
 	.desktop-report { padding: 1.625rem .1875rem 0; }
-	.report-head, summary, .gain > div:first-child, .mini-gain, .mode {
+	.report-head, summary, .gain > div:first-child, .mini-gain {
 		display: flex; align-items: center; gap: .5rem;
 	}
 	.report-head, summary { justify-content: space-between; }
 	h2,summary { font-family: var(--font-display); font-weight: 685; font-size: 1.375rem; letter-spacing: -.025em; line-height: 1.3; }
 	.report-head :global(svg),summary :global(svg) { width: 1.1rem; height: 1.1rem; }
-	.mode { position: relative; font-size: .875rem; font-weight: 505; gap: .3rem; color: var(--muted-foreground); border-radius: .25rem; }
-	.mode:hover { color: var(--foreground); }
-	.mode select { cursor: pointer; position: absolute; inset: -.4rem 0; width: 100%; height: calc(100% + .8rem); opacity: 0; }
-	.mode:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: .25rem; }
 	.gain { margin: 1.25rem 0; }
 	.gain > div:first-child { font-weight: 565; font-size: .9375rem; flex-wrap: wrap; line-height: 1.4; row-gap: .1rem; }
 	.gain b, .mini-gains b { margin-left: auto; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -296,6 +285,17 @@
 	th:first-child { text-align: left; }
 	thead { font-size: .8125rem; color: var(--muted-foreground); }
 	thead span { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); font-weight: 710; border-radius: .4rem; }
+	.report-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin: 1.25rem -.35rem 0; }
+	.report-actions button { display: flex; gap: .4rem; align-items: center; font-size: .85rem; font-weight: 560; color: var(--muted-foreground); border-radius: .45rem; padding: .6rem .35rem; }
+	.report-actions button:hover { color: var(--foreground); background: var(--secondary); }
+	.report-actions :global(svg) { width: 1rem; height: 1rem; }
+	@container (width < 19.5rem) {
+		.report-actions { gap: .1rem; }
+		.report-actions button { font-size: .8rem; }
+		.gain > div:first-child { gap: .3rem; font-size: .855rem; }
+		.gain .gain-margin { font-size: .75rem; }
+		.gain b { font-size: .88rem; }
+	}
 	.mini-gains, .tablet-report { display: none; }
 	@container (width < 20.5rem) {
 		.damage-table { font-size: .8125rem; }

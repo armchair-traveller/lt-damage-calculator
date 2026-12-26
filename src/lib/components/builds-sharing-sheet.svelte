@@ -2,6 +2,14 @@
 
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
+	import ClassPortrait from '$lib/components/class-portrait.svelte';
+	import PocketHeader from '$lib/components/pocket-header.svelte';
+	import { getClassArt } from '$lib/calculator/class-art.js';
+	import mascot from '$lib/assets/mascot.png';
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import { DropdownMenu as Menu } from 'bits-ui';
+	import PocketMenu from '$lib/components/pocket-menu.svelte';
 	import { MAX_LOCAL_BUILD_NAME_LENGTH } from '$lib/calculator/local-build-library.js';
 	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
@@ -32,7 +40,6 @@
 	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Card from '$lib/components/ui/card/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import * as Empty from '$lib/components/ui/empty/index.js';
 	import * as Field from '$lib/components/ui/field/index.js';
@@ -66,6 +73,10 @@
 		activeTab = $bindable<BuildsSharingTab>('drafts'),
 		builds = [],
 		activeBuildId = null,
+		buildName,
+		backupNotice,
+		backupError,
+		onClearBackup,
 		mode = 'device',
 		liveShare = null,
 		snapshotUrl = null,
@@ -106,13 +117,14 @@
 		timeStyle: 'short'
 	});
 
-	let newBuildName = $state('');
+	let editor = $state.raw<{ build?: BuildSummary } | null>(null);
+	let nameValue = $state('');
+	let feedback = $state('');
+	let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
 	let draftQuery = $state('');
 	let draftSearch = $state<HTMLInputElement | null>(null);
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 	let snapshotVersion = $state<string | null>(null);
-	let renamingBuildId: string | null = $state(null);
-	let renameValue = $state('');
 	let restorePhrase = $state('');
 	let restoreAttempted = $state(false);
 	let localPendingAction: BuildsSharingAction | null = $state(null);
@@ -132,12 +144,20 @@
 		mode === 'snapshot-view' || snapshotVersion === null || snapshotVersion === buildVersion ? snapshotUrl : null
 	);
 	const visibleBuilds = $derived.by(() => {
-		const query = draftQuery.trim().toLowerCase();
+		const words = draftQuery.trim().toLowerCase().split(/\s+/);
 		return builds
-			.filter((build) => build.name.toLowerCase().includes(query))
-			.sort((a, b) => Number(b.id === activeBuildId) - Number(a.id === activeBuildId));
+			.filter(build => {
+				const haystack = [build.name, build.classPreset, build.target].join(' ').toLowerCase();
+				return words.every(word => haystack.includes(word));
+			})
+			.sort((a, b) => Number(b.id === activeBuildId) - Number(a.id === activeBuildId)
+				|| b.updatedAt.localeCompare(a.updatedAt));
 	});
-	onDestroy(() => clearTimeout(copyTimer));
+	onDestroy(() => {
+		clearTimeout(copyTimer);
+		clearTimeout(feedbackTimer);
+	});
+
 	const recoveryWords = $derived.by(() => {
 		if (!recoveryPhrase) return [];
 		return (typeof recoveryPhrase === 'string' ? recoveryPhrase.split(/\s+/) : recoveryPhrase)
@@ -152,6 +172,8 @@
 	);
 	const restoreInvalid = $derived(restoreAttempted && restoreWordCount !== 24);
 	const effectiveStatus = $derived(status ?? defaultStatus(mode));
+	const notice = $derived(feedback || backupNotice);
+	const statusError = $derived(backupError ?? error ?? localError);
 	const confirmationCopy = $derived.by(() => getConfirmationCopy(confirmation));
 
 	function defaultStatus(currentMode: BuildsSharingMode): BuildsSharingStatus {
@@ -193,6 +215,7 @@
 		callback: (() => Awaitable<T>) | undefined
 	): Promise<T | undefined> {
 		if (!callback || isAnyActionWorking()) return undefined;
+		onClearBackup?.();
 		localError = null;
 		localPendingAction = action;
 		try {
@@ -206,20 +229,65 @@
 		}
 	}
 
-	async function createBuild() {
-		const name = newBuildName.trim();
-		if (!name || !onCreateBuild || isAnyActionWorking()) return;
-		await runAction('create-build', () => onCreateBuild?.(name));
-		if (!localError) {
-			newBuildName = '';
+	function showFeedback(message: string) {
+		clearTimeout(feedbackTimer);
+		feedback = message;
+		feedbackTimer = setTimeout(() => (feedback = ''), 2200);
+	}
+
+	async function beginEdit(build?: BuildSummary) {
+		editor = { build };
+		nameValue = build?.name ?? '';
+		await tick();
+		const input = document.getElementById(`${componentId}-draft-name`);
+		if (input instanceof HTMLInputElement) input.select();
+	}
+
+	async function finishEdit() {
+		const build = editor?.build;
+		editor = null;
+		nameValue = '';
+		await tick();
+		document.getElementById(`${componentId}-${build ? 'actions-' + build.id : 'new'}`)?.focus();
+	}
+
+	async function saveName() {
+		const name = nameValue.trim();
+		if (!editor || !name || isAnyActionWorking()) return;
+		const { build } = editor;
+		if (build) {
+			if (name !== build.name) {
+				await runAction('rename-build', () => onRenameBuild?.(build.id, name));
+				if (localError) return;
+				if (!visibleBuilds.some(row => row.id === build.id)) draftQuery = '';
+				showFeedback('Build renamed');
+			}
+			await finishEdit();
+		} else {
+			await runAction('create-build', () => onCreateBuild?.(name));
+			if (!localError && !error) {
+				clearSheetState();
+				open = false;
+			}
+		}
+	}
+
+	async function duplicateBuild(build: BuildSummary) {
+		await runAction('duplicate-build', () => onDuplicateBuild?.(build.id));
+		if (!localError && !error) {
 			draftQuery = '';
-			cancelRename();
+			showFeedback('Build duplicated');
+			await tick();
+			document.getElementById(`${componentId}-open-${activeBuildId}`)?.focus();
 		}
 	}
 
 	async function selectBuild(id: string) {
-		if (!onSelectBuild || isAnyActionWorking()) return;
-		await runAction('select-build', () => onSelectBuild?.(id));
+		if (isAnyActionWorking()) return;
+		if (id !== activeBuildId) {
+			if (!onSelectBuild) return;
+			await runAction('select-build', () => onSelectBuild?.(id));
+		}
 		if (!localError && !error) {
 			clearSheetState();
 			open = false;
@@ -227,7 +295,10 @@
 	}
 
 	function clearSheetState() {
-		cancelRename();
+		onClearBackup?.();
+		editor = null;
+		nameValue = '';
+		feedback = '';
 		draftQuery = '';
 		localError = null;
 		copiedTarget = null;
@@ -235,32 +306,27 @@
 		restoreAttempted = false;
 	}
 
-	async function beginRename(build: BuildSummary) {
-		renamingBuildId = build.id;
-		renameValue = build.name;
-		await tick();
-		const input = document.getElementById(`${componentId}-rename-${build.id}`);
-		if (input instanceof HTMLInputElement) {
-			input.focus();
-			input.select();
+	function handleEscape(event: KeyboardEvent) {
+		if (activeTab !== 'drafts' || event.isComposing) return;
+		if (editor) {
+			event.preventDefault();
+			void finishEdit();
+		} else if (draftQuery) {
+			event.preventDefault();
+			clearSearch();
 		}
 	}
 
-	function cancelRename() {
-		renamingBuildId = null;
-		renameValue = '';
+	function focusSearch(event: KeyboardEvent) {
+		if (activeTab !== 'drafts' || editor || event.key !== '/' || event.isComposing ||
+			event.metaKey || event.ctrlKey || event.altKey || event.target === draftSearch) return;
+		event.preventDefault();
+		draftSearch?.select();
 	}
 
-	async function saveRename(build: BuildSummary) {
-		if (isAnyActionWorking()) return;
-		const name = renameValue.trim();
-		if (!name) return;
-		if (name === build.name) {
-			cancelRename();
-			return;
-		}
-		await runAction('rename-build', () => onRenameBuild?.(build.id, name));
-		if (!localError) cancelRename();
+	function clearSearch() {
+		draftQuery = '';
+		draftSearch?.focus();
 	}
 
 	async function createSnapshot() {
@@ -268,7 +334,13 @@
 		copiedTarget = null;
 		const link = await runAction('create-snapshot', onCreateSnapshot);
 		if (!localError) snapshotVersion = version;
-		if (link) await copyText(link, 'snapshot');
+		if (link) {
+			await copyText(link, 'snapshot');
+			await tick();
+			if (open && activeTab === 'share') {
+				document.getElementById(`${componentId}-snapshot-copy`)?.focus({ preventScroll: true });
+			}
+		}
 	}
 
 	async function restoreIdentity() {
@@ -335,7 +407,10 @@
 		} else {
 			await runAction('stop-live-share', onStopLiveShare);
 		}
-		confirmation = null;
+		if (!localError && !error) {
+			if (selected.kind === 'delete-build') showFeedback('Build deleted');
+			if (selected.kind === 'reset-build') showFeedback('Build reset');
+		}
 	}
 
 	function getConfirmationCopy(current: Confirmation | null) {
@@ -346,16 +421,16 @@
 			return {
 				title: `Delete “${current.build.name}”?`,
 				description:
-					'This permanently removes the draft from this browser. Existing live links and snapshots will still work.',
-				action: 'Delete draft',
+					'The draft will be deleted from this browser. Existing live links and snapshots will still work.',
+				action: 'Delete build',
 				destructive: true
 			};
 		}
 		if (current.kind === 'reset-build') {
 			return {
 				title: `Reset “${current.build.name}”?`,
-				description: 'All stats, buffs and settings in this draft will return to their defaults.',
-				action: 'Reset draft',
+				description: 'This restores the default stats, buffs and combat settings and clears both changes.',
+				action: 'Reset build',
 				destructive: true
 			};
 		}
@@ -409,10 +484,16 @@
 		return dateFormatter.format(timestamp);
 	}
 
-	function handleTextSubmit(event: KeyboardEvent, submit: () => void) {
-		if (event.key !== 'Enter' || event.isComposing) return;
-		event.preventDefault();
-		submit();
+	const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+	const shortTime = new Intl.DateTimeFormat('en-US', { timeStyle: 'short' });
+
+	function editedDate(value: string) {
+		const timestamp = new Date(value);
+		if (Number.isNaN(timestamp.valueOf())) return value;
+		const today = new Date();
+		if (timestamp.toDateString() === today.toDateString()) return shortTime.format(timestamp);
+		if (timestamp.getFullYear() !== today.getFullYear()) return timestamp.toLocaleDateString('en-US');
+		return shortDate.format(timestamp);
 	}
 </script>
 
@@ -430,6 +511,7 @@
 				<InputGroup.Button
 					size="sm"
 					variant="secondary"
+					id={`${componentId}-${target}-copy`}
 					aria-label={`Copy ${target} link`}
 					onclick={() => copyText(url, target)}
 				>
@@ -445,38 +527,73 @@
 	</Field.Field>
 {/snippet}
 
+{#snippet avatar(build: BuildSummary)}
+	<span class="portrait">
+		{#if build.classPreset}
+			<ClassPortrait art={getClassArt(build.classPreset)} />
+		{:else}
+			<img src={mascot} alt="" width="34" height="34" />
+		{/if}
+	</span>
+{/snippet}
+
+{#snippet nameEditor()}
+	<form class="edit-name" onsubmit={(event) => { event.preventDefault(); saveName(); }}>
+		<InputGroup.Root>
+			<InputGroup.Input id={`${componentId}-draft-name`}
+				aria-label={editor?.build ? `Rename ${editor.build.name}` : 'New build name'}
+				placeholder="Name your build" autocomplete="off"
+				maxlength={MAX_LOCAL_BUILD_NAME_LENGTH} bind:value={nameValue} />
+			<InputGroup.Addon align="inline-end">
+				<InputGroup.Button size="icon-sm" aria-label="Cancel" title="Cancel" onclick={finishEdit}>
+					<XIcon />
+				</InputGroup.Button>
+				<InputGroup.Button type="submit" size="sm" variant="default"
+					disabled={!nameValue.trim() || isAnyActionWorking()}>
+					{#if isWorking('create-build') || isWorking('rename-build')}<Spinner />{/if}
+					{editor?.build ? 'Save' : 'Create'}
+				</InputGroup.Button>
+			</InputGroup.Addon>
+		</InputGroup.Root>
+	</form>
+{/snippet}
+
 <Sheet.Root bind:open onOpenChange={(next) => { if (!next) clearSheetState(); }}>
-	<Sheet.Content side="right" class="data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
-		<Sheet.Header class="shrink-0 pr-14 pb-4 max-sm:p-4 max-sm:pr-14">
-			<Sheet.Title>Builds &amp; sharing</Sheet.Title>
-			<Sheet.Description class="flex items-center gap-1.5" role="status">
-				{#if activeTab === 'share' && mode === 'device' && currentBuild}
-					<span class="truncate" title={currentBuild.name}>{currentBuild.name}</span>
+	<Sheet.Content side="right" class="data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+		onEscapeKeydown={handleEscape} onkeydown={focusSearch}>
+		<PocketHeader title="Builds" character="Star Seeker">
+			<span class="library-status" role="status">
+				{#if notice && !statusError}
+					<CircleCheckIcon class="text-positive" /> {notice}
 				{:else}
 					{#if effectiveStatus.kind === 'creating' || effectiveStatus.kind === 'syncing'}
 						<Spinner />
 					{:else if effectiveStatus.kind === 'saved' || effectiveStatus.kind === 'synced'}
-						<CheckIcon class="size-4 text-primary" />
+						<CircleCheckIcon />
 					{:else}
-						<CloudIcon class="size-4" />
+						<CloudIcon />
 					{/if}
 					{effectiveStatus.label ?? statusLabel(effectiveStatus.kind)}
 				{/if}
-			</Sheet.Description>
-		</Sheet.Header>
+			</span>
+		</PocketHeader>
 
 		<div class="library flex min-h-0 flex-1 flex-col gap-4">
 			<span class="sr-only" role="status">
 				{#if copiedTarget && copiedTarget !== 'recovery'}Copied {copiedTarget} link{/if}
 			</span>
-			{#if error || localError || effectiveStatus.detail || effectiveStatus.kind === 'error'}
-				<Alert.Root class="mx-4 max-h-[25dvh] w-auto shrink-0 overflow-y-auto sm:mx-6" variant={error || localError || effectiveStatus.kind === 'error' ? 'destructive' : 'default'}>
+			{#if statusError || effectiveStatus.detail || effectiveStatus.kind === 'error'}
+				<Alert.Root class="mx-[var(--sheet-pad)] max-h-[25dvh] w-auto shrink-0 overflow-y-auto rounded-md" variant={statusError || effectiveStatus.kind === 'error' ? 'destructive' : 'default'}>
 					<AlertCircleIcon />
-					<Alert.Title>{effectiveStatus.kind === 'error' ? 'Couldn’t sync' : 'Build status'}</Alert.Title>
+					{#if backupError}
+						<Alert.Title>Couldn’t import backup</Alert.Title>
+					{:else if effectiveStatus.kind === 'error'}
+						<Alert.Title>Couldn’t sync</Alert.Title>
+					{/if}
 					<Alert.Description>
-						{error ?? localError ?? effectiveStatus.detail ?? 'Your changes remain on this device. Try syncing again.'}
+						{statusError ?? effectiveStatus.detail ?? 'Your changes remain on this device. Try syncing again.'}
 					</Alert.Description>
-					{#if effectiveStatus.kind === 'error' && onRetry}
+					{#if !backupError && effectiveStatus.kind === 'error' && onRetry}
 						<div class="col-span-full mt-3">
 							<Button
 								variant="outline"
@@ -492,20 +609,11 @@
 				</Alert.Root>
 			{/if}
 
-			<Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 gap-0">
-				<Tabs.List class="mx-4 grid w-auto shrink-0 grid-cols-3 sm:mx-6" aria-label="Build tools">
-					<Tabs.Trigger value="drafts">
-						<FolderIcon data-icon="inline-start" />
-						Drafts
-					</Tabs.Trigger>
-					<Tabs.Trigger value="share">
-						<Share2Icon data-icon="inline-start" />
-						Share
-					</Tabs.Trigger>
-					<Tabs.Trigger value="backup">
-						<ArchiveIcon data-icon="inline-start" />
-						Backup
-					</Tabs.Trigger>
+			<Tabs.Root bind:value={activeTab} class="min-h-0 flex-1 gap-0" onValueChange={clearSheetState}>
+				<Tabs.List class="pocket-tabs mx-[var(--sheet-pad)]" aria-label="Build tools">
+					<Tabs.Trigger value="drafts">Drafts <span class="count">{builds.length}</span></Tabs.Trigger>
+					<Tabs.Trigger value="share" id={`${componentId}-share`}><Share2Icon /> Share</Tabs.Trigger>
+					<Tabs.Trigger value="backup"><ArchiveIcon /> Backup</Tabs.Trigger>
 				</Tabs.List>
 
 				<Tabs.Content value="drafts" class="min-h-0 overflow-y-auto">
@@ -556,231 +664,195 @@
 							</Alert.Root>
 						{/if}
 
-						<Field.Field class="gap-2">
-							<Field.Label for={`${componentId}-new-build`}>New draft</Field.Label>
-							<InputGroup.Root>
-								<InputGroup.Input
-									id={`${componentId}-new-build`}
-									placeholder="Name your build"
-									maxlength={MAX_LOCAL_BUILD_NAME_LENGTH}
-									bind:value={newBuildName}
-									onkeydown={(event) => handleTextSubmit(event, createBuild)}
-								/>
-								<InputGroup.Addon align="inline-end">
-									<InputGroup.Button
-										variant="default"
-										size="sm"
-										disabled={!newBuildName.trim() || !onCreateBuild || isAnyActionWorking()}
-										onclick={createBuild}
-									>
-										{#if isWorking('create-build')}<Spinner data-icon="inline-start" />{:else}<PlusIcon data-icon="inline-start" />{/if}
-										Create
-									</InputGroup.Button>
-								</InputGroup.Addon>
-							</InputGroup.Root>
-							<Field.Description>Drafts save automatically in this browser.</Field.Description>
-						</Field.Field>
-
-						<Separator />
-						<div class="flex flex-col gap-3">
-							<div class="flex items-center justify-between gap-3">
-								<h3 class="flex items-center gap-2 font-display text-lg font-bold tracking-tight">
-									My drafts <Badge variant="secondary">{builds.length}</Badge>
-								</h3>
-								{#if onImportBackup}
-									<Button variant="ghost" size="sm" disabled={isAnyActionWorking()} onclick={() => runAction('import-backup', onImportBackup)}>
-										<UploadIcon data-icon="inline-start" />
-										Import backup
-									</Button>
-								{/if}
-							</div>
-							{#if builds.length > 5 || draftQuery}
+						{#if editor && !editor.build}
+							{@render nameEditor()}
+						{:else}
+							<div class="library-tools">
 								<InputGroup.Root>
 									<InputGroup.Addon><SearchIcon /></InputGroup.Addon>
-									<InputGroup.Input
-										aria-label="Search drafts"
-										placeholder="Search drafts"
-										autocomplete="off"
-										bind:ref={draftSearch}
-										bind:value={draftQuery}
+									<InputGroup.Input aria-label="Search drafts" aria-keyshortcuts="/" placeholder="Search drafts" autocomplete="off"
+										bind:ref={draftSearch} bind:value={draftQuery}
+										onkeydown={(event) => {
+											if (event.key === 'Enter' && !event.isComposing && visibleBuilds.length) {
+												event.preventDefault();
+												selectBuild(visibleBuilds[0].id);
+											}
+										}}
 									/>
 									{#if draftQuery}
 										<InputGroup.Addon align="inline-end">
-											<InputGroup.Button
-												size="icon-sm"
-												aria-label="Clear search"
-												onclick={() => {
-													draftQuery = '';
-													draftSearch?.focus();
-												}}
-											>
+											<InputGroup.Button size="icon-sm" aria-label="Clear search" onclick={clearSearch}>
 												<XIcon />
 											</InputGroup.Button>
 										</InputGroup.Addon>
+									{:else}
+										<InputGroup.Addon align="inline-end" class="search-hint" aria-hidden="true">
+											<kbd>/</kbd>
+										</InputGroup.Addon>
 									{/if}
 								</InputGroup.Root>
-							{/if}
+								{#if onCreateBuild}
+									<Button size="lg" id={`${componentId}-new`} disabled={isAnyActionWorking()} onclick={() => beginEdit()}>
+										<PlusIcon data-icon="inline-start" /> New build
+									</Button>
+								{/if}
+							</div>
+						{/if}
 
+						<div>
+							{#if draftQuery}
+								<span role="status" class="sr-only">{visibleBuilds.length} matching drafts</span>
+							{/if}
 							{#each visibleBuilds as build (build.id)}
 								{@const current = build.id === activeBuildId}
-								<Card.Root size="sm" data-current={current}>
-									<Card.Header>
-										<Card.Title class="truncate" title={build.name}>{build.name}</Card.Title>
-										<Card.Description class="col-span-2">
-											Edited {formatTimestamp(build.updatedAt)}
-										</Card.Description>
-										<Card.Action class="row-span-1">
-											{#if current}
-												<Badge variant="secondary"><CheckIcon /> Current</Badge>
-											{:else if onSelectBuild}
-												<Button
-													size="sm"
-													variant="outline"
-													aria-label={`Open ${build.name}`}
-													disabled={isAnyActionWorking()}
-													onclick={() => selectBuild(build.id)}
-												>
-													Open
-												</Button>
-											{/if}
-										</Card.Action>
-										{#if build.hasLiveShare}
-											<div class="col-span-2 flex flex-wrap gap-1">
-												<Badge variant="outline"><CloudIcon /> Live</Badge>
-												{#if build.liveSharePinned}<Badge variant="outline"><PinIcon /> Pinned</Badge>{/if}
-											</div>
-										{/if}
-									</Card.Header>
-
-									{#if renamingBuildId === build.id}
-										<Card.Content>
-											<Field.Field>
-												<Field.Label class="sr-only" for={`${componentId}-rename-${build.id}`}>Rename {build.name}</Field.Label>
-												<InputGroup.Root>
-													<InputGroup.Input
-														id={`${componentId}-rename-${build.id}`}
-														maxlength={MAX_LOCAL_BUILD_NAME_LENGTH}
-														bind:value={renameValue}
-														onkeydown={(event) => {
-															if (event.key === 'Escape') {
-																event.stopPropagation();
-																cancelRename();
-															} else {
-																handleTextSubmit(event, () => saveRename(build));
-															}
-														}}
-													/>
-													<InputGroup.Addon align="inline-end">
-														<InputGroup.Button size="sm" onclick={cancelRename}>Cancel</InputGroup.Button>
-														<InputGroup.Button
-															variant="default"
-															size="sm"
-															disabled={!renameValue.trim() || isAnyActionWorking()}
-															onclick={() => saveRename(build)}
-														>
-															{#if isWorking('rename-build')}<Spinner data-icon="inline-start" />{/if}
-															Save
-														</InputGroup.Button>
-													</InputGroup.Addon>
-												</InputGroup.Root>
-											</Field.Field>
-										</Card.Content>
+								<div class="build" data-current={current}>
+									{#if editor?.build?.id === build.id}
+										{@render nameEditor()}
 									{:else}
-										<Card.Footer class="flex-wrap gap-1">
-											{#if onRenameBuild}
-												<Button variant="ghost" size="sm" disabled={isAnyActionWorking()} onclick={() => beginRename(build)}>
-													<PencilIcon data-icon="inline-start" />
-													Rename
-												</Button>
-											{/if}
-											{#if onDuplicateBuild}
-												<Button variant="ghost" size="sm" disabled={isAnyActionWorking()} onclick={() => runAction('duplicate-build', () => onDuplicateBuild?.(build.id))}>
-													<CopyIcon data-icon="inline-start" />
-													Duplicate
-												</Button>
-											{/if}
-											<div class="ml-auto flex gap-1">
-												{#if current && onResetBuild}
-													<Button variant="ghost" size="icon-sm" title="Reset draft" aria-label={`Reset ${build.name}`} disabled={isAnyActionWorking()} onclick={() => openConfirmation({ kind: 'reset-build', build })}>
-														<RotateCwIcon />
-													</Button>
-												{/if}
-												{#if onDeleteBuild}
-													<Button variant="ghost" size="icon-sm" title="Delete draft" aria-label={`Delete ${build.name}`} disabled={isAnyActionWorking()} onclick={() => openConfirmation({ kind: 'delete-build', build })}>
-														<Trash2Icon />
-													</Button>
-												{/if}
-											</div>
-										</Card.Footer>
+										<button type="button" class="open-build" id={`${componentId}-open-${build.id}`}
+											aria-label={current ? `Return to ${build.name}` : `Open ${build.name}`}
+											aria-describedby={`${componentId}-info-${build.id}`}
+											aria-current={current || undefined}
+											disabled={isAnyActionWorking() || (!current && !onSelectBuild)}
+											onclick={() => selectBuild(build.id)}>
+											{@render avatar(build)}
+											<span class="build-text">
+												<span class="name" title={build.name}>{build.name}</span>
+												<span class="details" id={`${componentId}-info-${build.id}`}>
+													{#if build.hasLiveShare}
+														<span class="live">
+															{#if build.liveSharePinned}<PinIcon /> Pinned{:else}<CloudIcon /> Live{/if}
+														</span>
+													{/if}
+													<span class="truncate" title={[build.classPreset, build.target].filter(Boolean).join(' · ')}>
+														{[build.classPreset, build.target].filter(Boolean).join(' · ') || 'No class selected'}
+													</span>
+												</span>
+											</span>
+											<span class="meta">
+												{#if current}<span class="current"><CheckIcon /> Current</span>{/if}
+												<time datetime={build.updatedAt} title={`Edited ${formatTimestamp(build.updatedAt)}`}>
+													{editedDate(build.updatedAt)}
+												</time>
+											</span>
+										</button>
+										{#if onRenameBuild || onDuplicateBuild || (current && onResetBuild) || onDeleteBuild}
+											<Menu.Root>
+												<Menu.Trigger id={`${componentId}-actions-${build.id}`}>
+													{#snippet child({ props })}
+														<Button {...props}
+															aria-label={`Actions for ${build.name}`} title="Build actions"
+															size="icon" variant="ghost" disabled={isAnyActionWorking()}>
+															<EllipsisIcon />
+														</Button>
+													{/snippet}
+												</Menu.Trigger>
+												<PocketMenu class="w-48">
+													{#if onRenameBuild}
+														<Menu.Item onSelect={() => beginEdit(build)}><PencilIcon /> Rename</Menu.Item>
+													{/if}
+													{#if onDuplicateBuild}
+														<Menu.Item onSelect={() => duplicateBuild(build)}><CopyIcon /> Duplicate</Menu.Item>
+													{/if}
+													{#if current}
+														<Menu.Item onSelect={async () => {
+															activeTab = 'share';
+															await tick();
+															document.getElementById(`${componentId}-share`)?.focus();
+														}}><Share2Icon /> Share</Menu.Item>
+													{/if}
+													{#if (current && onResetBuild) || onDeleteBuild}<Menu.Separator />{/if}
+													{#if current && onResetBuild}
+														<Menu.Item aria-label={`Reset ${build.name}`}
+															onSelect={() => openConfirmation({ kind: 'reset-build', build })}>
+															<RotateCwIcon /> Reset build
+														</Menu.Item>
+													{/if}
+													{#if onDeleteBuild}
+														<Menu.Item class="danger" aria-label={`Delete ${build.name}`}
+															onSelect={() => openConfirmation({ kind: 'delete-build', build })}>
+															<Trash2Icon /> Delete build
+														</Menu.Item>
+													{/if}
+												</PocketMenu>
+											</Menu.Root>
+										{/if}
 									{/if}
-								</Card.Root>
+								</div>
 							{:else}
-								<Empty.Root class="border">
+								<Empty.Root>
 									<Empty.Header>
 										<Empty.Media variant="icon"><FolderIcon /></Empty.Media>
 										<Empty.Title>{draftQuery ? 'No matching drafts' : 'No drafts yet'}</Empty.Title>
 										<Empty.Description>
-											{draftQuery ? 'Try another name.' : 'Name your first draft above to save it here.'}
+											{draftQuery ? 'Try a build name, class or target.' : 'Create a build to start comparing stats.'}
 										</Empty.Description>
 									</Empty.Header>
+									{#if draftQuery}
+										<Button variant="outline" onclick={clearSearch}>Show all drafts</Button>
+									{/if}
 								</Empty.Root>
 							{/each}
 						</div>
+						{#if onImportBackup}
+							<Button class="self-start text-muted-foreground" variant="ghost" disabled={isAnyActionWorking()}
+								onclick={() => runAction('import-backup', onImportBackup)}>
+								<UploadIcon /> Import backup
+							</Button>
+						{/if}
 					</div>
 				</Tabs.Content>
 
 				<Tabs.Content value="share" class="min-h-0 overflow-y-auto">
 					<div class="flex flex-col gap-4 pb-2">
-						<Card.Root size="sm">
-							<Card.Header>
-								<Card.Title>
-									<span class="flex items-center gap-2"><LinkIcon class="size-4 text-primary" /> Snapshot</span>
-								</Card.Title>
-								<Card.Description>
-									The link contains a permanent, read-only copy of this build. Nothing is saved on the server.
-								</Card.Description>
-							</Card.Header>
-							{#if currentSnapshotUrl}
-								<Card.Content>
-									{@render linkField('snapshot', 'Snapshot link', currentSnapshotUrl)}
-								</Card.Content>
+						<div class="sharing-for">
+							{#if currentBuild}
+								{@render avatar(currentBuild)}
+							{:else}
+								<FolderIcon class="size-6" />
 							{/if}
-							<Card.Footer>
-								<Button variant={currentSnapshotUrl ? 'outline' : 'default'} disabled={!onCreateSnapshot || isAnyActionWorking()} onclick={createSnapshot}>
-									{#if isWorking('create-snapshot')}<Spinner data-icon="inline-start" />{:else if currentSnapshotUrl}<RefreshCwIcon data-icon="inline-start" />{:else}<CopyIcon data-icon="inline-start" />{/if}
-									{currentSnapshotUrl ? 'Refresh and copy link' : 'Copy snapshot link'}
+							<div class="min-w-0">
+								<div class="text-xs font-medium text-muted-foreground">Sharing</div>
+								<div class="name" title={buildName ?? currentBuild?.name}>{buildName ?? currentBuild?.name}</div>
+							</div>
+						</div>
+						<section>
+							<h3><LinkIcon /> Snapshot</h3>
+							<p>A read-only copy stored in the link. Later edits won’t change it.</p>
+							{#if currentSnapshotUrl}
+								{@render linkField('snapshot', 'Snapshot link', currentSnapshotUrl)}
+							{:else}
+								<Button class="self-start" disabled={!onCreateSnapshot || isAnyActionWorking()} onclick={createSnapshot}>
+									{#if isWorking('create-snapshot')}<Spinner />{:else}<CopyIcon />{/if}
+									Copy snapshot link
 								</Button>
-							</Card.Footer>
-						</Card.Root>
+							{/if}
+						</section>
 
 						{#if liveShare && liveShare.state !== 'stopped' && liveShare.state !== 'expired'}
-							<Card.Root size="sm">
-								<Card.Header>
-									<Card.Title>
-										<span class="flex items-center gap-2"><CloudIcon class="size-4 text-primary" /> Live link</span>
-									</Card.Title>
-									<Card.Action class="row-span-1">
-										<Badge variant="secondary">{liveShare.access === 'viewer' ? 'View only' : 'Can edit'}</Badge>
-									</Card.Action>
-									<Card.Description class="col-span-2">
-										{#if liveShare.pinned}
-											Pinned · Active until you stop sharing.
-										{:else}
-											Expires 30 days after the last saved edit{#if liveShare.expiresAt}, on {formatTimestamp(liveShare.expiresAt)}{/if}.
-										{/if}
-									</Card.Description>
-								</Card.Header>
-								<Card.Content>
-									<Field.Group class="gap-4">
-										{@render linkField('view', 'View link', liveShare.viewUrl, 'Anyone with this link can follow edits.')}
-										{#if liveShare.editUrl}
-											{@render linkField('edit', 'Edit link', liveShare.editUrl, 'Anyone with this secret link can edit the build.')}
-										{/if}
-									</Field.Group>
-								</Card.Content>
+							<section>
+								<div class="flex items-center justify-between gap-2">
+									<h3><CloudIcon /> Live link</h3>
+									<Badge variant="secondary">{liveShare.access === 'owner' ? 'Owner' : liveShare.access === 'viewer' ? 'View only' : 'Can edit'}</Badge>
+								</div>
+								<p>
+									{#if liveShare.pinned}
+										Pinned · Active until you stop sharing.
+									{:else if liveShare.expiresAt}
+										Expires {formatTimestamp(liveShare.expiresAt)} unless someone edits the build first.
+									{:else}
+										Expires 30 days after the last edit.
+									{/if}
+								</p>
+								<Field.Group class="gap-4">
+									{@render linkField('view', 'View link', liveShare.viewUrl, 'Anyone with this link can follow edits.')}
+									{#if liveShare.editUrl}
+										{@render linkField('edit', 'Edit link', liveShare.editUrl, 'Anyone with this secret link can edit the build.')}
+									{/if}
+								</Field.Group>
 
 								{#if liveShare.access === 'owner'}
-									<Card.Footer class="flex-wrap gap-2">
+									<div class="flex flex-wrap gap-2">
 										{#if onPinLiveShare}
 											<Button variant="outline" size="sm" disabled={isAnyActionWorking()} onclick={() => openConfirmation({ kind: liveShare.pinned ? 'unpin' : 'pin', share: liveShare })}>
 												{#if isWorking('pin-live-share')}<Spinner data-icon="inline-start" />{:else if liveShare.pinned}<PinOffIcon data-icon="inline-start" />{:else}<PinIcon data-icon="inline-start" />{/if}
@@ -799,226 +871,212 @@
 												Stop sharing
 											</Button>
 										{/if}
-									</Card.Footer>
+									</div>
 								{/if}
-							</Card.Root>
-						{:else}
-							<Card.Root size="sm">
-								<Card.Header>
-									<Card.Title>
-										<span class="flex items-center gap-2"><CloudIcon class="size-4 text-primary" /> Live link</span>
-									</Card.Title>
-									<Card.Description>
-										Let friends follow or edit this build without an account. Unpinned links expire after 30 days without an edit.
-									</Card.Description>
-								</Card.Header>
-								<Card.Footer>
-									<Button variant="outline" disabled={!onCreateLiveShare || isAnyActionWorking()} onclick={() => runAction('create-live-share', onCreateLiveShare)}>
-										{#if isWorking('create-live-share')}<Spinner data-icon="inline-start" />{:else}<CloudIcon data-icon="inline-start" />{/if}
-										Create live link
-									</Button>
-								</Card.Footer>
-							</Card.Root>
+							</section>
+						{:else if onCreateLiveShare}
+							<section>
+								<h3><CloudIcon /> Live link</h3>
+								<p>Share a public build with friends and edit together. Unpinned links expire 30 days after the last edit.</p>
+								<Button class="self-start" variant="outline" disabled={isAnyActionWorking()}
+									onclick={() => runAction('create-live-share', onCreateLiveShare)}>
+									{#if isWorking('create-live-share')}<Spinner />{:else}<CloudIcon />{/if}
+									Create live link
+								</Button>
+							</section>
+						{:else if onForkToDrafts}
+							<section>
+								<h3><CloudIcon /> Live link</h3>
+								<p>Save a copy to your drafts to start a new live link.</p>
+								<Button class="self-start" variant="outline" disabled={isAnyActionWorking()}
+									onclick={() => runAction('fork-to-drafts', onForkToDrafts)}>
+									{#if isWorking('fork-to-drafts')}<Spinner />{:else}<GitForkIcon />{/if}
+									Save a copy
+								</Button>
+							</section>
 						{/if}
-
-						<Alert.Root>
+						<div class="safety">
 							<ShieldCheckIcon />
-							<Alert.Title>Live builds are public</Alert.Title>
-							<Alert.Description>
-								People may find a live build even without the view link. Only send the edit link to people you trust.
-							</Alert.Description>
-						</Alert.Root>
+							<p><strong>Live builds are public.</strong> People can find them without the view link. Only send edit links to people you trust.</p>
+						</div>
 					</div>
 				</Tabs.Content>
 
 				<Tabs.Content value="backup" class="min-h-0 overflow-y-auto">
 					<div class="flex flex-col gap-4 pb-2">
-						<Card.Root size="sm">
-							<Card.Header>
-								<Card.Title>
-									<span class="flex items-center gap-2"><ArchiveIcon class="size-4 text-primary" /> Draft backups</span>
-								</Card.Title>
-								<Card.Description>
-									Download this build or all drafts as JSON. Backups exclude live links and edit access.
-									Importing a backup adds to your existing drafts.
-								</Card.Description>
-							</Card.Header>
-							<Card.Footer class="flex-wrap gap-2">
+						<section>
+							<h3>Draft backups</h3>
+							<p>Download drafts as JSON. Backups exclude live links and edit access.</p>
+							<div class="file-actions">
 								{#if onExportCurrent}
-									<Button variant="outline" disabled={isAnyActionWorking()} onclick={() => runAction('export-current', onExportCurrent)}>
-										{#if isWorking('export-current')}<Spinner data-icon="inline-start" />{:else}<DownloadIcon data-icon="inline-start" />{/if}
-										Export build
-									</Button>
+									<button type="button" disabled={isAnyActionWorking()} onclick={() => runAction('export-current', onExportCurrent)}>
+										<FileTextIcon />
+										<span><strong>Export build</strong><span>{buildName ?? currentBuild?.name}</span></span>
+										{#if isWorking('export-current')}<Spinner />{:else}<DownloadIcon />{/if}
+									</button>
 								{/if}
 								{#if onExportLibrary}
-									<Button variant="outline" disabled={isAnyActionWorking()} onclick={() => runAction('export-library', onExportLibrary)}>
-										{#if isWorking('export-library')}<Spinner data-icon="inline-start" />{:else}<ArchiveIcon data-icon="inline-start" />{/if}
-										Export all drafts
-									</Button>
+									<button type="button" disabled={isAnyActionWorking()} onclick={() => runAction('export-library', onExportLibrary)}>
+										<ArchiveIcon />
+										<span><strong>Export all drafts</strong><span>{builds.length} {builds.length === 1 ? 'draft' : 'drafts'} on this device</span></span>
+										{#if isWorking('export-library')}<Spinner />{:else}<DownloadIcon />{/if}
+									</button>
 								{/if}
 								{#if onImportBackup}
-									<Button disabled={isAnyActionWorking()} onclick={() => runAction('import-backup', onImportBackup)}>
-										{#if isWorking('import-backup')}<Spinner data-icon="inline-start" />{:else}<UploadIcon data-icon="inline-start" />{/if}
-										Import backup
+									<button type="button" disabled={isAnyActionWorking()} onclick={() => runAction('import-backup', onImportBackup)}>
+										<FolderIcon />
+										<span><strong>Import backup</strong><span>Add copies to your drafts</span></span>
+										{#if isWorking('import-backup')}<Spinner />{:else}<UploadIcon />{/if}
+									</button>
+								{/if}
+							</div>
+						</section>
+
+						<section>
+							<h3>Live build recovery</h3>
+							<p>Your 24-word phrase lets you manage live builds on other devices. Keep it private.</p>
+							<div class="flex flex-wrap gap-3">
+								{#if onRevealRecoveryPhrase || recoveryWords.length > 0}
+									<Button
+										variant="outline"
+										disabled={isAnyActionWorking()}
+										onclick={() => recoveryWords.length > 0 ? (recoveryDialogOpen = true) : revealRecoveryPhrase()}
+									>
+										{#if isWorking('reveal-recovery')}<Spinner data-icon="inline-start" />{:else}<FileKeyIcon data-icon="inline-start" />{/if}
+										Show recovery phrase
 									</Button>
 								{/if}
-							</Card.Footer>
-						</Card.Root>
+							</div>
 
-						<Card.Root size="sm">
-							<Card.Header>
-								<Card.Title>
-									<span class="flex items-center gap-2"><FileKeyIcon class="size-4 text-primary" /> Live build recovery</span>
-								</Card.Title>
-								<Card.Description>
-									Use your 24-word recovery phrase to manage your live builds on another device.
-									Save it somewhere private.
-								</Card.Description>
-							</Card.Header>
-							<Card.Content class="flex flex-col gap-4">
-								<div class="flex flex-wrap gap-3">
-									{#if onRevealRecoveryPhrase || recoveryWords.length > 0}
+							{#if onRestoreIdentity}
+								<Separator />
+								<details class="group" ontoggle={(event) => {
+									if (!event.currentTarget.open) {
+										restorePhrase = '';
+										restoreAttempted = false;
+									}
+								}}>
+									<summary class="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md py-1 font-medium">
+										Recover builds on this device
+										<ChevronDownIcon class="size-4 shrink-0 transition-transform group-open:rotate-180" />
+									</summary>
+									<form class="mt-4" onsubmit={(event) => { event.preventDefault(); restoreIdentity(); }}>
+										<Field.Group>
+											<Field.Field data-invalid={restoreInvalid || undefined}>
+												<div class="flex items-center justify-between gap-3">
+													<Field.Label for={`${componentId}-recovery-phrase`}>Recovery phrase</Field.Label>
+													<span class="text-xs text-muted-foreground tabular-nums" class:text-positive={restoreWordCount === 24} class:text-destructive={restoreWordCount > 24}>{restoreWordCount} / 24 words</span>
+												</div>
+												<Textarea
+													id={`${componentId}-recovery-phrase`}
+													rows={4}
+													placeholder="Enter 24 words separated by spaces"
+													spellcheck="false"
+													autocomplete="off"
+													autocapitalize="none"
+													aria-invalid={restoreInvalid || undefined}
+													aria-describedby={`${componentId}-recovery-hint`}
+													bind:value={restorePhrase}
+												/>
+												{#if restoreInvalid}
+													<Field.Error>Enter exactly 24 words.</Field.Error>
+												{/if}
+												<Field.Description id={`${componentId}-recovery-hint`}>
+													Save this device’s phrase first. Recovery switches which live builds you can manage. Your local drafts stay here.
+												</Field.Description>
+												<Button type="submit" disabled={isAnyActionWorking() || !restoreWordCount}>
+													{#if isWorking('restore-identity')}<Spinner data-icon="inline-start" />{:else}<FileKeyIcon data-icon="inline-start" />{/if}
+													Restore and find builds
+												</Button>
+											</Field.Field>
+										</Field.Group>
+									</form>
+								</details>
+							{/if}
+						</section>
+
+						{#if onRefreshRecoveredLiveShares || recoveredLiveSharesStatus !== 'idle'}
+							<section>
+								<div class="flex items-start justify-between gap-3">
+									<div class="flex min-w-0 flex-col gap-1">
+										<h3>Your live builds</h3>
+										<p class="text-muted-foreground text-sm">
+											Save an editable draft from a live build.
+										</p>
+									</div>
+									{#if onRefreshRecoveredLiveShares}
 										<Button
 											variant="outline"
+											size="icon-sm"
+											aria-label="Refresh active live shares"
+											title="Refresh active live shares"
 											disabled={isAnyActionWorking()}
-											onclick={() => recoveryWords.length > 0 ? (recoveryDialogOpen = true) : revealRecoveryPhrase()}
+											onclick={refreshRecoveredLiveShares}
 										>
-											{#if isWorking('reveal-recovery')}<Spinner data-icon="inline-start" />{:else}<FileKeyIcon data-icon="inline-start" />{/if}
-											Show recovery phrase
+											{#if isWorking('refresh-recovered-shares') || recoveredLiveSharesStatus === 'loading'}<Spinner />{:else}<RefreshCwIcon />{/if}
 										</Button>
 									{/if}
 								</div>
 
-								{#if onRestoreIdentity}
-									<Separator />
-									<details class="group">
-										<summary class="flex cursor-pointer list-none items-center justify-between gap-2 rounded-md py-1 font-medium">
-											Recover builds on this device
-											<ChevronDownIcon class="size-4 shrink-0 transition-transform group-open:rotate-180" />
-										</summary>
-										<form class="mt-4" onsubmit={(event) => { event.preventDefault(); restoreIdentity(); }}>
-											<Field.Group>
-												<Field.Field data-invalid={restoreInvalid || undefined}>
-													<div class="flex items-center justify-between gap-3">
-														<Field.Label for={`${componentId}-recovery-phrase`}>Recovery phrase</Field.Label>
-														<span class="text-xs text-muted-foreground tabular-nums">{restoreWordCount} / 24 words</span>
-													</div>
-													<Textarea
-														id={`${componentId}-recovery-phrase`}
-														rows={4}
-														placeholder="Enter 24 words separated by spaces"
-														spellcheck="false"
-														autocomplete="off"
-														autocapitalize="none"
-														aria-invalid={restoreInvalid || undefined}
-														aria-describedby={`${componentId}-recovery-hint`}
-														bind:value={restorePhrase}
-													/>
-													{#if restoreInvalid}
-														<Field.Error>Enter exactly 24 words.</Field.Error>
-													{/if}
-													<Field.Description id={`${componentId}-recovery-hint`}>
-														Save this device’s phrase first. Recovery switches which live builds you can manage. Your local drafts stay here.
-													</Field.Description>
-													<Button type="submit" disabled={isAnyActionWorking() || !restoreWordCount}>
-														{#if isWorking('restore-identity')}<Spinner data-icon="inline-start" />{:else}<FileKeyIcon data-icon="inline-start" />{/if}
-														Restore and find builds
-													</Button>
-												</Field.Field>
-											</Field.Group>
-										</form>
-									</details>
-								{/if}
-
-								{#if onRefreshRecoveredLiveShares || recoveredLiveSharesStatus !== 'idle'}
-									<Separator />
-									<div class="flex items-start justify-between gap-3">
-										<div class="flex min-w-0 flex-col gap-1">
-											<h3 class="font-medium">Your live builds</h3>
-											<p class="text-muted-foreground text-sm">
-												Save an editable draft from a live build.
-											</p>
-										</div>
-										{#if onRefreshRecoveredLiveShares}
-											<Button
-												variant="outline"
-												size="icon-sm"
-												aria-label="Refresh active live shares"
-												title="Refresh active live shares"
-												disabled={isAnyActionWorking()}
-												onclick={refreshRecoveredLiveShares}
-											>
-												{#if isWorking('refresh-recovered-shares') || recoveredLiveSharesStatus === 'loading'}<Spinner />{:else}<RefreshCwIcon />{/if}
-											</Button>
-										{/if}
-									</div>
-
-									{#if recoveredLiveSharesStatus === 'loading' && recoveredLiveShares.length === 0}
-										<Empty.Root class="border">
-											<Empty.Header>
-												<Empty.Media variant="icon"><Spinner /></Empty.Media>
-												<Empty.Title>Finding active shares…</Empty.Title>
-											</Empty.Header>
-										</Empty.Root>
-									{:else if recoveredLiveSharesStatus === 'error' && recoveredLiveShares.length === 0}
+								{#if recoveredLiveSharesStatus === 'loading' && recoveredLiveShares.length === 0}
+									<Empty.Root class="p-4">
+										<Empty.Header>
+											<Empty.Media variant="icon"><Spinner /></Empty.Media>
+											<Empty.Title>Finding active shares…</Empty.Title>
+										</Empty.Header>
+									</Empty.Root>
+								{:else if recoveredLiveSharesStatus === 'error' && recoveredLiveShares.length === 0}
+									<Alert.Root variant="destructive">
+										<AlertCircleIcon />
+										<Alert.Title>Couldn’t find your live shares</Alert.Title>
+										<Alert.Description>
+											{recoveredLiveSharesError ?? 'Try refreshing in a moment.'}
+										</Alert.Description>
+									</Alert.Root>
+								{:else if recoveredLiveSharesStatus === 'ready' && recoveredLiveShares.length === 0}
+									<Empty.Root class="p-4">
+										<Empty.Header>
+											<Empty.Media variant="icon"><CloudIcon /></Empty.Media>
+											<Empty.Title>No active live shares</Empty.Title>
+											<Empty.Description>
+												Live builds appear here until the link expires or you stop sharing.
+											</Empty.Description>
+										</Empty.Header>
+									</Empty.Root>
+								{:else if recoveredLiveShares.length > 0}
+									{#if recoveredLiveSharesError}
 										<Alert.Root variant="destructive">
 											<AlertCircleIcon />
-											<Alert.Title>Couldn’t find your live shares</Alert.Title>
-											<Alert.Description>
-												{recoveredLiveSharesError ?? 'Try refreshing in a moment.'}
-											</Alert.Description>
+											<Alert.Title>Refresh failed</Alert.Title>
+											<Alert.Description>{recoveredLiveSharesError}</Alert.Description>
 										</Alert.Root>
-									{:else if recoveredLiveSharesStatus === 'ready' && recoveredLiveShares.length === 0}
-										<Empty.Root class="border">
-											<Empty.Header>
-												<Empty.Media variant="icon"><CloudIcon /></Empty.Media>
-												<Empty.Title>No active live shares</Empty.Title>
-												<Empty.Description>
-													New live builds appear here. Expired and stopped links disappear, and your drafts stay on this device.
-												</Empty.Description>
-											</Empty.Header>
-										</Empty.Root>
-									{:else if recoveredLiveShares.length > 0}
-										{#if recoveredLiveSharesError}
-											<Alert.Root variant="destructive">
-												<AlertCircleIcon />
-												<Alert.Title>Refresh failed</Alert.Title>
-												<Alert.Description>{recoveredLiveSharesError}</Alert.Description>
-											</Alert.Root>
-										{/if}
-										<div class="flex flex-col gap-3">
-											{#each recoveredLiveShares as share (share.publicSlug)}
-												<Card.Root size="sm">
-													<Card.Header>
-														<Card.Title class="truncate" title={share.title}>{share.title}</Card.Title>
-														<Card.Description class="col-span-2">
-															Edited {formatTimestamp(share.lastEditedAt)} · revision {share.revision}
-															{#if !share.pinned && share.expiresAt}<br />Expires {formatTimestamp(share.expiresAt)}{/if}
-														</Card.Description>
-														<Card.Action class="row-span-1">
-															<div class="flex flex-wrap justify-end gap-1">
-																{#if share.attached}<Badge variant="secondary">On this device</Badge>{/if}
-																{#if share.pinned}<Badge variant="outline">Pinned</Badge>{/if}
-															</div>
-														</Card.Action>
-													</Card.Header>
-													<Card.Footer>
-														<Button
-															size="sm"
-															disabled={!onAttachRecoveredLiveShare || isAnyActionWorking()}
-															onclick={() => attachRecoveredLiveShare(share)}
-														>
-															{#if isWorking('attach-recovered-share') && attachingRecoveredSlug === share.publicSlug}<Spinner data-icon="inline-start" />{:else}<LaptopIcon data-icon="inline-start" />{/if}
-															{share.attached ? 'Open device draft' : 'Attach to this device'}
-														</Button>
-													</Card.Footer>
-												</Card.Root>
-											{/each}
-										</div>
 									{/if}
+									<div class="flex flex-col gap-3">
+										{#each recoveredLiveShares as share (share.publicSlug)}
+											<div class="recovered">
+												<div class="flex flex-wrap items-center gap-2">
+													<span class="name" title={share.title}>{share.title}</span>
+													{#if share.attached}<Badge variant="secondary">On this device</Badge>{/if}
+													{#if share.pinned}<Badge variant="outline"><PinIcon /> Pinned</Badge>{/if}
+												</div>
+												<p class="text-[.8125rem] text-muted-foreground">
+													Edited {formatTimestamp(share.lastEditedAt)} · revision {share.revision}
+													{#if !share.pinned && share.expiresAt}<br />Expires {formatTimestamp(share.expiresAt)}{/if}
+												</p>
+												<Button
+													size="sm" variant="outline" class="mt-1 self-start"
+													disabled={!onAttachRecoveredLiveShare || isAnyActionWorking()}
+													onclick={() => attachRecoveredLiveShare(share)}
+												>
+													{#if isWorking('attach-recovered-share') && attachingRecoveredSlug === share.publicSlug}<Spinner />{:else}<LaptopIcon />{/if}
+													{share.attached ? 'Open device draft' : 'Attach to this device'}
+												</Button>
+											</div>
+										{/each}
+									</div>
 								{/if}
-							</Card.Content>
-						</Card.Root>
+							</section>
+						{/if}
 					</div>
 				</Tabs.Content>
 			</Tabs.Root>
@@ -1027,13 +1085,30 @@
 </Sheet.Root>
 
 <AlertDialog.Root bind:open={confirmationOpen}>
-	<AlertDialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere">
+	<AlertDialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
+		onOpenAutoFocus={(event) => {
+			event.preventDefault();
+			document.getElementById(`${componentId}-cancel`)?.focus();
+		}}
+		onCloseAutoFocus={(event) => {
+			if (confirmation && 'build' in confirmation) {
+				event.preventDefault();
+				const trigger = document.getElementById(`${componentId}-actions-${confirmation.build.id}`);
+				(trigger ?? draftSearch)?.focus({ preventScroll: true });
+			}
+			confirmation = null;
+		}}>
 		<AlertDialog.Header>
+			{#if confirmation && 'build' in confirmation}
+				<AlertDialog.Media class="size-10">
+					{@render avatar(confirmation.build)}
+				</AlertDialog.Media>
+			{/if}
 			<AlertDialog.Title>{confirmationCopy.title}</AlertDialog.Title>
 			<AlertDialog.Description>{confirmationCopy.description}</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Cancel id={`${componentId}-cancel`}>Cancel</AlertDialog.Cancel>
 			<AlertDialog.Action variant={confirmationCopy.destructive ? 'destructive' : 'default'} onclick={confirmAction}>
 				{confirmationCopy.action}
 			</AlertDialog.Action>
@@ -1042,19 +1117,19 @@
 </AlertDialog.Root>
 
 <Dialog.Root bind:open={recoveryDialogOpen}>
-	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto max-sm:p-4 sm:max-w-lg">
+	<Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto max-sm:p-4 sm:max-w-lg" onCloseAutoFocus={() => { copiedTarget = null; }}>
 		<Dialog.Header class="pr-10">
 			<Dialog.Title>Recovery phrase</Dialog.Title>
 			<Dialog.Description>
-				Enter these words in order on another device to recover your active live builds. Local drafts stay on this device.
+				Keep all 24 words in order to recover your live builds on another device. Local drafts stay here.
 			</Dialog.Description>
 		</Dialog.Header>
 		{#if recoveryWords.length > 0}
-			<div class="grid grid-cols-2 gap-2 rounded-lg bg-muted p-2 sm:grid-cols-3 sm:p-4">
+			<div class="grid grid-cols-2 gap-1 rounded-lg bg-muted p-2 min-[400px]:grid-cols-3">
 				{#each recoveryWords as word, index (`${index}-${word}`)}
-					<div class="flex min-w-0 items-baseline gap-2 rounded-md bg-background px-2 py-1.5">
+					<div class="flex min-w-0 items-baseline gap-1 rounded-md bg-background px-1.5 py-1.5">
 						<span class="text-muted-foreground text-xs tabular-nums">{index + 1}.</span>
-						<span class="font-mono text-sm wrap-anywhere">{word}</span>
+						<span class="font-mono text-xs wrap-anywhere">{word}</span>
 					</div>
 				{/each}
 			</div>
@@ -1092,117 +1167,183 @@
 </Dialog.Root>
 
 <style>
-	.library {
-		--inset: 1.5rem;
-	}
-	.library :global([data-slot='tabs-list']) {
-		height: auto;
-		padding: 1rem 0;
-		border-top: 2px solid var(--foreground);
-		border-bottom: 1px solid var(--border);
-		border-radius: 0;
-		gap: .5rem;
-		background: transparent;
-	}
-	.library :global([data-slot='tabs-trigger']) {
-		min-height: 2.25rem;
-		color: var(--muted-foreground);
-		border-radius: .5rem;
-		font-weight: 600;
-	}
-	.library :global([data-slot='tabs-trigger']:hover) {
-		background: var(--secondary);
-		color: var(--secondary-foreground);
-	}
-	.library :global([data-slot='tabs-trigger'][data-state='active']) {
-		background: var(--primary);
-		color: var(--primary-foreground);
-		box-shadow: none;
-	}
-	.library :global([data-slot='tabs-content']) {
-		padding: var(--inset) var(--inset) max(var(--inset), env(safe-area-inset-bottom));
-		overscroll-behavior: contain;
-	}
-	.library :global([data-slot='card']) {
-		--card-spacing: 0;
-		border-radius: 0;
-		background: transparent;
-		padding-block: 0 1.25rem;
-		border-bottom: 1px solid var(--border);
-		box-shadow: none;
-		gap: 1rem;
-	}
-	.library :global([data-slot='card'][data-current]) {
-		--card-spacing: 1rem;
-		padding-block: 1rem;
-		gap: .75rem;
-	}
-	.library :global([data-slot='card'][data-current='true']) {
-		background: var(--highlight);
-		box-shadow: inset 3px 0 var(--ring);
-	}
-	.library :global([data-current='true'] [data-slot='card-action'] [data-slot='badge']) {
-		background: var(--pocket);
-		color: var(--pocket-ink);
-		border-radius: .375rem;
-	}
-	.library :global([data-slot='card-header']) {
+	.library-status, .library-tools, .build, .open-build, .details, .live, .current,
+	.sharing-for, .file-actions button, h3 {
+		display: flex;
 		align-items: center;
 	}
-	.library :global([data-slot='card-title']) {
-		font-family: var(--font-display);
-		font-size: 1.2rem;
-		font-weight: 680;
-		letter-spacing: -.025em;
-		line-height: 1.3;
+	.library-status { gap: .375rem; }
+	.library-status :global(svg) { width: 1rem; height: 1rem; flex: none; }
+	.count {
+		padding: .1rem .3rem;
+		color: var(--foreground);
+		background: var(--secondary);
+		font-size: .8125rem;
+		font-weight: 690;
+		border-radius: .3rem;
+		line-height: 1.24;
 	}
-	.library :global([data-slot='card-description']) {
-		line-height: 1.55;
+	:global([aria-selected=true]) .count { color: inherit; background: color-mix(in srgb,currentColor 14%,transparent); }
+	.library :global([data-slot=tabs-content]) {
+		padding: var(--sheet-pad) var(--sheet-pad) max(var(--sheet-pad), env(safe-area-inset-bottom));
+		overscroll-behavior: contain;
 	}
-	.library :global([data-slot='card-action']) {
-		align-self: center;
-	}
-	.library :global([data-slot='input-group']) {
-		height: 2.875rem;
+	.library :global([data-slot=input-group]) {
+		height: 2.625rem;
 		border-radius: .625rem;
-		border-color: var(--input);
 		background: var(--card);
+		border-color: var(--input);
 	}
-	.library :global([data-slot='input-group-control'][readonly]) {
+	.library :global([data-slot=input-group-control][readonly]) {
 		font-family: var(--font-mono);
 		letter-spacing: -.03em;
 	}
-	.library :global([data-slot='input-group']:focus-within) {
-		border-color: var(--ring);
-	}
-	.library :global([data-slot='input-group-addon'][data-align='inline-end']) {
-		padding-inline-end: 0.4rem;
+	.library :global([data-slot=input-group]:focus-within) { border-color: var(--ring); }
+	.library :global([data-slot=input-group-addon][data-align=inline-end]) {
+		padding-inline-end: .3rem;
 		margin-inline-end: 0;
 		gap: .125rem;
 	}
-	.library :global([data-slot='input-group-addon'] [data-slot='button']) {
-		border-radius: .55rem;
+	.library :global([data-slot=input-group-addon] [data-slot=button]) { border-radius: .45rem; }
+	.library-tools { gap: .625rem; }
+	.library-tools :global(button[id$="-new"]) { height: 2.5rem; }
+	.library-tools kbd {
+		margin-right: .3rem;
+		padding: 0 .35rem;
+		background: var(--secondary);
+		color: var(--muted-foreground);
+		border-radius: .28rem;
+		font: 520 .75rem/1.5 var(--font-mono);
 	}
-	@media (max-width: 39.99rem) {
-		.library {
-			--inset: 1rem;
-		}
-		.library :global([data-slot='tabs-list']) {
-			padding-block: .75rem;
-			gap: .25rem;
-		}
-		.library :global([data-slot='tabs-trigger']) {
-			padding-inline: .25rem;
-			gap: .375rem;
-		}
-		.library :global([data-slot='card'][data-current] [data-slot='card-footer']) {
-			padding-inline: .5rem;
-		}
+	.library-tools :global([data-slot=input-group]:focus-within .search-hint) { display: none; }
+	@media (pointer: coarse) {
+		.library-tools :global(.search-hint) { display: none; }
 	}
-	@media (max-width: 22rem) {
-		.library :global([data-slot='tabs-trigger'] svg),
-		.library :global([data-slot='card-footer'] [data-icon='inline-start']) {
-			display: none;
-		}
+	.library-tools :global([data-slot=input-group]) { height: 2.5rem; }
+	.edit-name { flex: 1; min-width: 0; }
+	.build {
+		gap: .125rem;
+		padding: 0 .375rem 0 0;
+		border-bottom: 1px solid var(--border);
+		transition: background .15s;
+		min-height: 5rem;
+	}
+	.build:has(.edit-name) { padding-inline: .75rem; }
+	.build[data-current=true], .sharing-for {
+		background: var(--highlight);
+		box-shadow: inset 3px 0 #ff8254;
+	}
+	.open-build {
+		gap: .8rem;
+		flex: 1;
+		text-align: left;
+		min-width: 0;
+		min-height: 5rem;
+		padding: .75rem .4rem .75rem .875rem;
+	}
+	.open-build:focus-visible { outline-offset: -2px; }
+	.build-text { flex: 1; min-width: 0; }
+	.name {
+		display: -webkit-box;
+		font: 690 1.125rem/1.3 var(--font-display);
+		letter-spacing: -.025em;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+		line-clamp: 2;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	.details { margin-top: .2rem; gap: .45rem; font-size: .8125rem; }
+	.meta, .details { color: var(--muted-foreground); }
+	.meta {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		font-size: .75rem;
+		gap: .3rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.live, .current { gap: .2rem; font-weight: 600; font-size: .75rem; }
+	.current {
+		background: var(--pocket);
+		color: var(--pocket-ink);
+		border-radius: .375rem;
+		padding: .1rem .42rem;
+	}
+	.live :global(svg), .current :global(svg) { width: .85rem; height: .85rem; }
+	.live { color: var(--positive); }
+	.portrait {
+		display: grid;
+		place-items: center;
+		width: 2.5rem;
+		height: 2.5rem;
+		flex: none;
+		background: var(--secondary);
+		border-radius: 50%;
+		transition: transform .2s cubic-bezier(.2,.75,.3,1.4);
+	}
+	.portrait :global(.avatar) { width: 100%; height: 100%; }
+	@media (hover: hover) {
+		.build[data-current=false]:has(.open-build:hover), .file-actions button:hover { background: var(--muted); }
+		.open-build:hover .portrait { transform: translateY(-1px) scale(1.06) rotate(-5deg); }
+		.file-actions button:hover :global(svg:last-child) { color: var(--foreground); translate: 0 2px; }
+	}
+	.sharing-for {
+		gap: .8rem;
+		min-width: 0;
+		padding: .875rem;
+	}
+	section { display: flex; flex-direction: column; gap: .875rem; padding-block: .18rem .35rem; }
+	.recovered { display: flex; flex-direction: column; gap: .4rem; padding-block: .7rem; border-top: 1px solid var(--hairline); }
+	section + section { border-top: 1px solid var(--border); padding-top: 1.3rem; }
+	h3 {
+		font: 690 1.35rem/1.2 var(--font-display);
+		letter-spacing: -.025em;
+		gap: .5rem;
+	}
+	h3 :global(svg) { width: 1.15rem; height: 1.15rem; }
+	section > p { color: var(--muted-foreground); line-height: 1.55; margin-top: -.42rem; }
+	.safety {
+		display: flex;
+		align-items: flex-start;
+		gap: .55rem;
+		padding: .85rem;
+		font-size: .8125rem;
+		line-height: 1.5;
+		color: var(--muted-foreground);
+		background: var(--muted);
+		border-radius: .625rem;
+	}
+	.safety :global(svg) { margin-top: .06rem; width: 1rem; height: 1rem; flex: none; color: var(--foreground); }
+	.safety strong { font-weight: 630; color: var(--foreground); }
+	.file-actions button {
+		width: 100%;
+		gap: .75rem;
+		padding: .75rem .5rem;
+		text-align: left;
+		color: var(--muted-foreground);
+		transition: background .18s;
+	}
+	.file-actions button + button { border-top: 1px solid var(--hairline); }
+	.file-actions button > span { flex: 1; min-width: 0; }
+	.file-actions button > span span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8125rem; }
+	.file-actions strong { color: var(--foreground); font-size: .9375rem; font-weight: 600; }
+	.file-actions :global(svg) { width: 1.125rem; height: 1.125rem; transition: translate .16s; }
+	.file-actions :global(svg:first-child) { color: var(--foreground); }
+	.file-actions button:disabled { opacity: .55; }
+	@container sheet (width < 28rem) {
+		.library-tools :global(.search-hint) { display: none; }
+		.build { padding-right: .15rem; }
+		.open-build, .sharing-for { padding-inline-start: .625rem; gap: .55rem; }
+		.open-build { padding-right: .15rem; }
+		.portrait { width: 2.1rem; height: 2.1rem; }
+		.name { font-size: 1.06rem; }
+		.details { font-size: .75rem; }
+	}
+	@container sheet (width < 22rem) {
+		.current { padding: .13rem .3rem; }
+		.current :global(svg), .library :global([data-slot=tabs-trigger] svg) { display: none; }
+		.library-tools { gap: .45rem; }
+		.library-tools :global([data-slot=button]) { padding-inline: .65rem; }
 	}
 </style>

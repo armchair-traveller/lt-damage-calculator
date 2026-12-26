@@ -14,6 +14,14 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import mascot from '$lib/assets/mascot.png';
 	import { damageView, statNames, exampleBuild, compactDamage } from '$lib/calculator/damage-view.js';
+	import { DropdownMenu as Menu, Select } from 'bits-ui';
+	import PocketMenu from '$lib/components/pocket-menu.svelte';
+	import PreferencesSheet from '$lib/components/preferences-sheet.svelte';
+	import TipsSheet from '$lib/components/tips-sheet.svelte';
+	import GearSheet from '$lib/components/gear-sheet.svelte';
+	import StatsSheet from '$lib/components/stats-sheet.svelte';
+	import PocketHeader from '$lib/components/pocket-header.svelte';
+	import ValuesSheet from '$lib/components/values-sheet.svelte';
 	import DamageReport from '$lib/components/damage-report.svelte';
 	import ChangeGem from '$lib/components/change-gem.svelte';
 	import StatEditBar from '$lib/components/stat-edit-bar.svelte';
@@ -31,15 +39,13 @@
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
 	import AlertTriangleIcon from '@lucide/svelte/icons/triangle-alert';
-	import BadgePercentIcon from '@lucide/svelte/icons/badge-percent';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
-	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import GitForkIcon from '@lucide/svelte/icons/git-fork';
-	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
@@ -78,12 +84,9 @@
 	import * as Card from '$lib/components/ui/card/index.js';
 	import * as Command from '$lib/components/ui/command/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
-	import { Label } from '$lib/components/ui/label/index.js';
 	import * as Popover from '$lib/components/ui/popover/index.js';
 	import * as Sheet from '$lib/components/ui/sheet/index.js';
 	import { Slider } from '$lib/components/ui/slider/index.js';
-	import * as Table from '$lib/components/ui/table/index.js';
-	import * as Tabs from '$lib/components/ui/tabs/index.js';
 	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
 	import BuildsSharingSheet from '$lib/components/builds-sharing-sheet.svelte';
 	import LiveBuildPresence from '$lib/components/live-build-presence.svelte';
@@ -164,31 +167,25 @@
 		applyClassPreset,
 		applyQuickPreset,
 		calculateDashboard,
-		calculateEquivalenceTables,
 		CLASS_PRESETS,
 		clearUiStats,
 		createDefaultState,
 		matchClassPreset,
+		isTargetKey,
 		normalizeState,
-		numericStatsToUi,
 		PERCENTLESS_STATS,
 		QUICK_FACTOR_PRESETS,
 		serializeState,
 		STAT_KEYS,
 		TARGETS,
 		type CalculatorState,
-		type EnemyType,
 		type SelectedBuffs,
 		type StatKey,
 		type UiStats
 	} from '$lib/calculator/model.js';
 
-	const ENEMY_TYPES: EnemyType[] = ['normal', 'boss'];
 	const RECOVERY_ACK_KEY = 'ltdc:jazz-recovery-ack:v1';
 	const RECOVERY_CONTINUATION_KEY = 'ltdc:jazz-recovery-continuation:v1';
-	const numberFormatter = new Intl.NumberFormat('en-US', {
-		maximumFractionDigits: 2
-	});
 	const statInputFormatter = new Intl.NumberFormat('en-US', {
 		maximumFractionDigits: 5
 	});
@@ -221,8 +218,6 @@
 
 	let calculator: CalculatorState = $state(createDefaultState());
 	let resetOpen = $state(false);
-	let actionsOpen = $state(false);
-	let presetsOpen = $state(false);
 	let titleAction = $state<'rename' | 'new' | null>(null);
 	let newTitle = $state('');
 	const panels = $derived([
@@ -236,19 +231,13 @@
 		{ key: 'aF', label: 'Skill', id: 'af', target: 'skill-factor' }
 	] as const;
 
-	const equivalentFormatter = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	function equivalentValue(value: string) {
-		if (value === 'N/A') return '—';
-		return Number.isFinite(Number(value)) ? equivalentFormatter.format(Number(value)) : value;
-	}
-
 	function openBuilds(tab: BuildsSharingTab) {
+		clearBackupStatus();
 		buildsSharingTab = tab;
 		buildsSharingOpen = true;
 	}
 
 	async function startTitleEdit(action: 'rename' | 'new') {
-		titleOpen = false;
 		newTitle = action === 'new' ? 'Untitled build' : displayedBuildTitle;
 		titleAction = action;
 		await tick();
@@ -300,6 +289,9 @@
 	let liveSyncState = $state<'idle' | 'loading' | 'syncing' | 'synced' | 'offline' | 'error'>('idle');
 	let liveConflict = $state(false);
 	let conflictRemoteBuild = $state.raw<LiveBuildResource | null>(null);
+	let backupNotice = $state('');
+	let backupError = $state<string | null>(null);
+	let backupTimer: ReturnType<typeof setTimeout>;
 	let backupInput: HTMLInputElement | null = null;
 	let lastLocalStateJson = '';
 	let lastLocalAutosaveAttemptJson = '';
@@ -312,12 +304,14 @@
 	let activeCollaborationRoom = '';
 	let initialWorkspaceLocationHandled = false;
 	let workbenchApplyNotice = $state('');
-	let undoColumn = $state.raw<{ side: ComparisonSide; previous: UiStats; applied: string } | null>(null);
-	const canUndoColumn = $derived(undoColumn && workspaceMode === 'device' &&
-		undoColumn.applied === JSON.stringify(undoColumn.side === 'a' ? calculator.statsA : calculator.statsB));
+	let undoColumn = $state.raw<{ side: WorkbenchPanelId; previous: UiStats; applied: string } | null>(null);
+	const canUndoColumn = $derived.by(() => {
+		const undo = undoColumn;
+		if (!undo || workspaceMode !== 'device') return false;
+		return undo.applied === JSON.stringify(panels.find(panel => panel.id === undo.side)?.stats);
+	});
 	let workbenchApplyNoticeTimeout: number | null = null;
 	let pendingGearImports = $state<GearComparisonCandidate[]>([]);
-	let equivalenceTab = $state('damage');
 	const touch = new MediaQuery('(pointer: coarse)');
 	let focusedField = $state.raw<StatField | null>(null);
 	const focusedStatInput = $derived(focusedField
@@ -327,7 +321,6 @@
 	let collaborationParticipants = $state.raw<CollaborationParticipant[]>([]);
 	let collaborationPopoverOpen = $state(false);
 	let draftStatInputs = $state.raw<Record<string, string>>({});
-	let equivalenceValues = $state({ perc: 1, critical: 10 });
 	let outputVisible = $state(true);
 
 	const jazzAuth = getJazzAuthContext();
@@ -396,6 +389,8 @@
 		return localLibrary.builds.map((build) => ({
 			id: build.id,
 			name: build.name,
+			classPreset: build.state.selectedClassPreset ?? matchClassPreset(build.state.settings),
+			target: TARGETS[build.state.settings.target].label.replace(/^\[.*?\] /, ''),
 			updatedAt: build.updatedAt,
 			hasLiveShare: Boolean(build.liveShare),
 			liveSharePinned:
@@ -489,28 +484,28 @@
 	const activeClassPreset = $derived(matchClassPreset(calculator.settings));
 	const selectedClassPreset = $derived(calculator.selectedClassPreset ?? activeClassPreset ?? null);
 	const selectedClassArt = $derived(getClassArt(selectedClassPreset ?? 'Rainia'));
+	const targetItems = Object.entries(TARGETS).map(([value, { label }]) => ({
+		value, label: label.replace(/^\[.*?\] /, ''), level: label.slice(1, label.indexOf(']'))
+	}));
+	const targetName = $derived(TARGETS[calculator.settings.target].label.replace(/^\[.*?\] /, ''));
+	const combatContext = $derived([selectedClassPreset, targetName].filter(Boolean).join(' · '));
 	const classPresetCustomized = $derived(
 		Boolean(calculator.selectedClassPreset) && activeClassPreset !== calculator.selectedClassPreset
 	);
 	const activeFactorPreset = $derived(QUICK_FACTOR_PRESETS.find(({ values }) =>
 		(Object.keys(values) as Array<keyof typeof values>).every(key => values[key] === calculator.settings[key])
 	));
-	const buffedUiStats = $derived(numericStatsToUi(report.buffedStats));
 	const activeBuffCount = $derived(countActiveBuffs(calculator.selectedBuffs));
-	const buffDeltaRows = $derived(
-		STAT_KEYS.map((key) => ({
-			key,
-			flat: report.buffStats[key][0],
-			percent: report.buffStats[key][1]
-		})).filter((row) => row.flat !== 0 || row.percent !== 0)
-	);
 	const changedA = $derived(panelHasMeaningfulChanges(calculator.statsA));
 	const changedB = $derived(panelHasMeaningfulChanges(calculator.statsB));
 	let comparisonOnly = $state(false);
 	let searchOpen = $state(false);
 	let search = $state('');
 	let collapsed = $state<string[]>([]);
-	let titleOpen = $state(false);
+	const recentBuilds = $derived(buildSummaries
+		.filter(build => build.id !== localLibrary.activeBuildId)
+		.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+		.slice(0, 3));
 	let combatOpen = $state(false);
 	let preferencesOpen = $state(false);
 	let resultOpen = $state(false);
@@ -519,7 +514,6 @@
 	let tipsOpen = $state(false);
 
 	const results = $derived(damageView(report, buffed, changedA || changedB));
-	const equivalence = $derived(calculateEquivalenceTables(calculator, equivalenceValues, buffed));
 	const classVariant = $derived(selectedClassPreset?.match(/\(([^)]+)\)$/)?.[1]);
 	const statLabels = $derived(statNames(selectedClassPreset ? selectedClassArt.label : undefined));
 	const editedKeys = $derived(STAT_KEYS.filter((key) =>
@@ -562,7 +556,6 @@
 	}
 
 	function loadExample() {
-		titleOpen = false;
 		const library = addLocalBuild(localLibrary, { name: 'Rain check', state: exampleBuild() });
 		persistLocalLibrary(library);
 		openLocalBuild(library.activeBuildId);
@@ -574,14 +567,6 @@
 		duplicateDeviceBuild(localLibrary.activeBuildId);
 		showWorkbenchApplyNotice('You’re editing a separate copy.');
 	}
-
-	const shortcuts = [
-		['Find a stat', '/'],
-		['Move down', 'Enter'],
-		['Move up', 'Shift + Enter'],
-		['Next field', 'Tab'],
-		['Previous field', 'Shift + Tab']
-	];
 
 	function openSearchShortcut(event: KeyboardEvent) {
 		if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -653,6 +638,7 @@
 		window.addEventListener('hashchange', handleHashChange);
 		window.addEventListener('storage', handleStorage);
 		return () => {
+			clearTimeout(backupTimer);
 			window.removeEventListener('hashchange', handleHashChange);
 			window.removeEventListener('storage', handleStorage);
 		};
@@ -829,7 +815,6 @@
 	}
 
 	function replaceColumn(side: ComparisonSide, source?: ComparisonSide) {
-		actionsOpen = false;
 		const previous = side === 'a' ? calculator.statsA : calculator.statsB;
 		const next = source ? cloneUiStats(source === 'a' ? calculator.statsA : calculator.statsB) : clearUiStats();
 		if (side === 'a') calculator.statsA = next;
@@ -846,7 +831,8 @@
 
 	function undoColumnChange() {
 		if (!undoColumn || !canUndoColumn) return;
-		if (undoColumn.side === 'a') calculator.statsA = undoColumn.previous;
+		if (undoColumn.side === 'base') calculator.stats = undoColumn.previous;
+		else if (undoColumn.side === 'a') calculator.statsA = undoColumn.previous;
 		else calculator.statsB = undoColumn.previous;
 		clearDraftsForPanel(undoColumn.side);
 		clearWorkbenchApplyNotice();
@@ -1548,8 +1534,7 @@
 		});
 		persistLocalLibrary(nextLibrary);
 		openLocalBuild(nextLibrary.activeBuildId);
-		openBuilds('drafts');
-		showWorkbenchApplyNotice('Saved a copy on this device.');
+		showDraftNotice('Saved a copy on this device.');
 	}
 
 	function openMyDrafts() {
@@ -1735,7 +1720,20 @@
 		downloadJson('latale-build-library.json', serializeLocalBuildBackup(localLibrary));
 	}
 
+	function clearBackupStatus() {
+		clearTimeout(backupTimer);
+		backupNotice = '';
+		backupError = null;
+	}
+
+	function showDraftNotice(message: string) {
+		openBuilds('drafts');
+		backupNotice = message;
+		backupTimer = setTimeout(clearBackupStatus, 6000);
+	}
+
 	function requestBackupImport() {
+		clearBackupStatus();
 		backupInput?.click();
 	}
 
@@ -1744,11 +1742,17 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file) return;
-		const text = await file.text();
+		let text: string;
+		try {
+			text = await file.text();
+		} catch {
+			backupError = 'Couldn’t read the backup. Choose the file again.';
+			return;
+		}
 		try {
 			const merged = mergeLocalBuildBackup(localLibrary, text);
 			persistLocalLibrary(merged.library);
-			showWorkbenchApplyNotice(`${merged.importedCount} ${merged.importedCount === 1 ? 'draft' : 'drafts'} imported.`);
+			showDraftNotice(`${merged.importedCount} ${merged.importedCount === 1 ? 'draft' : 'drafts'} imported.`);
 			return;
 		} catch {
 			try {
@@ -1759,19 +1763,23 @@
 				});
 				persistLocalLibrary(nextLibrary);
 				openLocalBuild(nextLibrary.activeBuildId);
-				showWorkbenchApplyNotice('Build backup imported.');
+				showDraftNotice('Build backup imported.');
 				return;
 			} catch {
-				storageError = 'This file is not a valid build or build-library backup.';
+				backupError = 'Choose a JSON file exported from this calculator.';
 			}
 		}
 	}
 
 	function applyScreenshotImportResult(nextStats: UiStats, notice: string) {
 		resetFilters();
+		const previous = calculator.stats;
 		calculator.stats = nextStats;
 		clearDraftsForPanel('base');
 		showWorkbenchApplyNotice(notice);
+		if (workspaceMode === 'device') {
+			undoColumn = { side: 'base', previous, applied: JSON.stringify(nextStats) };
+		}
 	}
 
 	function showWorkbenchApplyNotice(message: string) {
@@ -1834,15 +1842,20 @@
 
 	function applyGearComparisonCandidate(candidate: GearComparisonCandidate, target: ChangeTarget) {
 		resetFilters();
+		const previous = target === 'a' ? calculator.statsA : calculator.statsB;
 		calculator = mergeGearComparisonCandidate(calculator, candidate, target);
 		clearDraftsForPanel(target);
 		const skipped = candidate.omitted.length;
 		const skippedText = skipped === 0
 			? ''
-			: ` ${skipped} unsupported ${skipped === 1 ? 'stat was' : 'stats were'} skipped.`;
+			: ` Skipped ${skipped} unsupported ${skipped === 1 ? 'stat' : 'stats'}.`;
 		showWorkbenchApplyNotice(
 			`${candidate.item.pieceType} imported into Change ${target.toUpperCase()}.${skippedText}`
 		);
+		if (workspaceMode === 'device') {
+			const next = target === 'a' ? calculator.statsA : calculator.statsB;
+			undoColumn = { side: target, previous, applied: JSON.stringify(next) };
+		}
 	}
 
 	function replaceChangeWithPendingGearImport(target: ChangeTarget) {
@@ -2104,18 +2117,6 @@
 		return `${(value * 100).toFixed(1)}%`;
 	}
 
-	function formatNumber(value: number) {
-		const sign = value > 0 ? '+' : '';
-		return `${sign}${numberFormatter.format(value)}`;
-	}
-
-	function formatBuffPair(flat: number, percent: number) {
-		const parts = [];
-		if (flat !== 0) parts.push(formatNumber(flat));
-		if (percent !== 0) parts.push(`${formatNumber(percent)}%`);
-		return parts.join(' / ');
-	}
-
 	function observeResult(update: (visible: boolean) => void): Attachment<HTMLElement> {
 		return (node) => {
 			const observer = new IntersectionObserver(
@@ -2238,13 +2239,13 @@
 		class={`relative z-40 mx-auto w-full max-w-4xl px-4 ${snapshotFrozenOnly ? 'flex min-h-dvh items-center py-12' : 'pt-6'}`}
 		aria-labelledby="frozen-snapshot-title"
 	>
-		<Card.Root class="w-full shadow-xl">
+		<Card.Root class="snapshot-card w-full shadow-xl">
 			<Card.Header>
 				<div>
 					<p class="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-						Author's frozen snapshot
+						Saved snapshot
 					</p>
-					<Card.Title id="frozen-snapshot-title" class="mt-1 text-xl">
+					<Card.Title id="frozen-snapshot-title" class="mt-1 font-display text-2xl font-bold wrap-anywhere">
 						{snapshotEnvelope.title}
 					</Card.Title>
 					<Card.Description class="mt-1">
@@ -2262,7 +2263,7 @@
 				] as result (result[0])}
 					<div class="rounded-xl border bg-muted/30 p-3">
 						<p class="text-xs text-muted-foreground">{result[0]}</p>
-						<p class="mt-1 text-lg font-semibold tabular-nums">{result[1]}</p>
+						<p class="mt-1 font-display text-xl font-bold tabular-nums">{result[1]}</p>
 					</div>
 				{/each}
 			</Card.Content>
@@ -2274,7 +2275,7 @@
 			<Card.Footer class="flex-wrap gap-2">
 				{#if snapshotInputsLoaded}
 					<Button variant="outline" onclick={() => scrollToSection('calculator-workspace')}>
-						View inputs recalculated today
+						View recalculated stats
 					</Button>
 				{/if}
 				<Button onclick={openMyDrafts}>Open my drafts</Button>
@@ -2285,10 +2286,11 @@
 
 {#if workspaceMode !== 'device' && sharedWorkspaceReady}
 	<div class="shared-tools fixed inset-x-3 bottom-3 z-50 mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-xl border bg-popover/95 p-2.5 text-popover-foreground shadow-xl backdrop-blur">
-		<Badge variant={workspaceMode === 'live-edit' ? 'secondary' : 'outline'}>
+		<span class="shared-status">
+			{#if readOnlyWorkspace}<EyeIcon />{:else}<UsersIcon />{/if}
 			{sharingStatus.label}
-		</Badge>
-		<span class="max-w-64 truncate text-sm font-medium">{displayedBuildTitle}</span>
+		</span>
+		<span title={displayedBuildTitle} class="shared-title">{displayedBuildTitle}</span>
 		{#if collaborationMode}
 			<Popover.Root bind:open={collaborationPopoverOpen}>
 				<Popover.Trigger>
@@ -2342,7 +2344,7 @@
 				Save a copy
 			</Button>
 		{/if}
-		<Button size="sm" variant="outline" onclick={openMyDrafts}>Open my drafts</Button>
+		<Button size="sm" variant="outline" onclick={openMyDrafts}><FoldersIcon />My drafts</Button>
 		{#if workspaceMode === 'live-edit'}
 			<Button size="sm" variant="ghost" onclick={() => openBuilds('share')}>Share controls</Button>
 		{/if}
@@ -2366,19 +2368,21 @@
 {#if !snapshotFrozenOnly}
 <main id="calculator-workspace" class:shared={workspaceMode !== 'device'} class:read-only={readOnlyWorkspace} inert={readOnlyWorkspace && !sharedWorkspaceReady}>
 	<Tooltip.Provider delayDuration={250}>
-		<nav class="tool-rail" aria-label="Calculator tools" inert={readOnlyWorkspace}>
+		<nav class="tool-rail" aria-label="Calculator tools">
 			<button aria-label="Back to top" class="mascot" onclick={() => scrollToSection('calculator-workspace')}>
 				<img src={mascot} alt="" width="48" height="48" />
 			</button>
-			<button aria-current="page" onclick={() => scrollToSection('calculator-workspace')}>
+			<button aria-current={buildsSharingOpen || equivalenceOpen || screenshotImportOpen ? undefined : 'page'} onclick={() => scrollToSection('calculator-workspace')}>
 				<CalculatorIcon /><span>Calc<span class="small-screen">ulate</span></span>
 			</button>
-			<button aria-label="My builds" onclick={() => openBuilds('drafts')}><FoldersIcon />Builds</button>
-			<button aria-label="Stat equivalence" onclick={() => equivalenceOpen = true}><ScaleIcon />Values</button>
-			<button aria-label="Import screenshot" disabled={readOnlyWorkspace} onclick={() => screenshotImportOpen = true}><ImagePlusIcon />Import</button>
+			<button aria-label="My builds" aria-haspopup="dialog" aria-expanded={buildsSharingOpen && buildsSharingTab === 'drafts'} onclick={() => openBuilds('drafts')}><FoldersIcon />Builds</button>
+			<button aria-label="Stat equivalence" title="Stat values" aria-haspopup="dialog" aria-expanded={equivalenceOpen} onclick={() => equivalenceOpen = true}><ScaleIcon />Values</button>
+			{#if !readOnlyWorkspace}
+				<button aria-label="Import screenshot" aria-haspopup="dialog" aria-expanded={screenshotImportOpen} onclick={() => screenshotImportOpen = true}><ImagePlusIcon />Import</button>
+			{/if}
 			<div class="rail-foot">
 				<ThemeToggle />
-				<Button size="icon" variant="ghost" aria-label="Calculator preferences" title="Preferences" onclick={() => preferencesOpen = true}>
+				<Button size="icon" variant="ghost" aria-label="Calculator preferences" aria-haspopup="dialog" aria-expanded={preferencesOpen} title="Preferences" onclick={() => preferencesOpen = true}>
 					<SettingsIcon />
 				</Button>
 			</div>
@@ -2404,11 +2408,11 @@
 					{sharingStatus.label}
 				</span>
 				{#if !readOnlyWorkspace}
-					<Button class="share-build" aria-label="Share build" onclick={() => openBuilds('share')}>
+					<Button class="share-build" aria-label="Share build" aria-haspopup="dialog" aria-expanded={buildsSharingOpen && buildsSharingTab === 'share'} onclick={() => openBuilds('share')}>
 						<Share2Icon /><span>Share</span>
 					</Button>
 				{/if}
-				<button class="small-screen mobile-menu" aria-label="Calculator preferences" onclick={() => preferencesOpen = true}><MenuIcon /></button>
+				<button class="small-screen mobile-menu" aria-label="Calculator preferences" aria-haspopup="dialog" aria-expanded={preferencesOpen} onclick={() => preferencesOpen = true}><MenuIcon /></button>
 			</div>
 		</header>
 
@@ -2427,28 +2431,44 @@
 					</form>
 				{:else}
 					<h1>
-						<Popover.Root bind:open={titleOpen}>
-							<Popover.Trigger id="build-actions" aria-label={`Build options, ${displayedBuildTitle}`} class="build-title">
+						<Menu.Root>
+							<Menu.Trigger id="build-actions" aria-label={`Build options, ${displayedBuildTitle}`} class="build-title">
 								<span title={displayedBuildTitle}>{displayedBuildTitle}</span><ChevronDownIcon />
-							</Popover.Trigger>
-							<Popover.Content align="start" class="w-60 gap-1 p-1.5">
+							</Menu.Trigger>
+							<PocketMenu align="start" class="w-64">
 								{#if workspaceMode === 'device'}
-									<Button id="rename-build" variant="ghost" class="justify-start" onclick={() => startTitleEdit('rename')}>
+									<Menu.Item id="rename-build" onSelect={() => startTitleEdit('rename')}>
 										<PencilIcon /> Rename build
-									</Button>
+									</Menu.Item>
+									<Menu.Item onSelect={() => startTitleEdit('new')}><PlusIcon /> New build</Menu.Item>
 								{/if}
-								<Button variant="ghost" class="justify-start" onclick={() => { titleOpen = false; openBuilds('drafts'); }}>
-									<FoldersIcon /> My builds
-								</Button>
+								<Menu.Item onSelect={() => openBuilds('drafts')}>
+									<FoldersIcon /> My builds <span class="menu-count">{buildSummaries.length}</span>
+								</Menu.Item>
 								{#if workspaceMode === 'device'}
-									<Button variant="ghost" class="justify-start" onclick={() => startTitleEdit('new')}>
-										<PlusIcon /> New build
-									</Button>
-									<Separator />
-									<Button variant="ghost" class="justify-start" onclick={loadExample}><UmbrellaIcon /> Open example build</Button>
+									{#if recentBuilds.length}
+										<Menu.Separator />
+										<Menu.Group>
+											<Menu.GroupHeading class="menu-caption">Switch to</Menu.GroupHeading>
+											{#each recentBuilds as build (build.id)}
+												<Menu.Item class="recent-build" onSelect={() => openLocalBuild(build.id)}>
+													{#if build.classPreset}
+														<ClassPortrait art={getClassArt(build.classPreset)} />
+													{:else}
+														<img src={mascot} alt="" width="28" height="28" />
+													{/if}
+													<span class="truncate">{build.name}</span>
+												</Menu.Item>
+											{/each}
+										</Menu.Group>
+									{/if}
+									<Menu.Separator />
+									<Menu.Item class="recent-build" onSelect={loadExample}>
+										<ClassPortrait art={getClassArt('Rainia')} /> Open example build
+									</Menu.Item>
 								{/if}
-							</Popover.Content>
-						</Popover.Root>
+							</PocketMenu>
+						</Menu.Root>
 					</h1>
 					<Button variant="outline" class="copy-build" aria-label="Duplicate build" onclick={copyCurrent}>
 						<CopyIcon /><span class="desktop-copy">Duplicate build</span><span class="small-screen">Copy</span>
@@ -2514,21 +2534,33 @@
 				</div>
 				<div class="target-control relative" data-collaboration-target={parameterCollaborationTarget('target')}>
 					{@render collaborationFieldMarker(parameterCollaborationTarget('target'))}
-					<label for="target">
-						<TargetIcon />
-						<span class="truncate">{TARGETS[calculator.settings.target].label.replace(/^\[.*?\] /, '')}</span>
-						<ChevronDownIcon />
-					</label>
-					<select id="target" disabled={readOnlyWorkspace} aria-label="Target" bind:value={calculator.settings.target}>
-						{#each Object.entries(TARGETS) as [key, target] (key)}
-							<option value={key}>{target.label}</option>
-						{/each}
-					</select>
+					<Select.Root type="single" items={targetItems} value={calculator.settings.target} disabled={readOnlyWorkspace}
+						onValueChange={(target) => { if (isTargetKey(target)) calculator.settings.target = target; }}>
+						<Select.Trigger id="target" aria-label={`Target: ${targetName}`}>
+							<TargetIcon /><span class="truncate">{targetName}</span><ChevronDownIcon />
+						</Select.Trigger>
+						<Select.Portal>
+							<Select.Content class="pocket-menu w-64" align="start" sideOffset={7} collisionPadding={10}>
+								<Select.Viewport>
+									<Select.Group>
+										<Select.GroupHeading class="menu-caption">Target</Select.GroupHeading>
+										{#each targetItems as target (target.value)}
+											<Select.Item value={target.value} label={target.label}>
+												<span class="target-tier">{target.level}</span>
+												{target.label}
+												{#if calculator.settings.target === target.value}<CheckIcon class="ml-auto" />{/if}
+											</Select.Item>
+										{/each}
+									</Select.Group>
+								</Select.Viewport>
+							</Select.Content>
+						</Select.Portal>
+					</Select.Root>
 				</div>
-				<button class="buffs-button" class:excluded={!buffed} aria-label={`Buffs, ${activeBuffCount} active`} onclick={openBuffsSheet}>
+				<button class="buffs-button" class:excluded={!buffed} aria-label={`Buffs, ${activeBuffCount} active`} aria-haspopup="dialog" aria-expanded={readOnlyWorkspace ? auditOpen : buffsOpen} onclick={openBuffsSheet}>
 					<FlaskConicalIcon /><span>Buffs</span><b>{activeBuffCount}</b>
 				</button>
-				<button aria-label="Combat settings" class="combat-button" onclick={() => combatOpen = true}>
+				<button aria-label="Combat settings" aria-haspopup="dialog" aria-expanded={combatOpen} class="combat-button" onclick={() => combatOpen = true}>
 					<SlidersHorizontalIcon /><span>Combat</span>
 				</button>
 			</div>
@@ -2572,38 +2604,33 @@
 								</Tooltip.Trigger>
 								<Tooltip.Content>Swap A and B</Tooltip.Content>
 							</Tooltip.Root>
-							<Popover.Root bind:open={actionsOpen}>
-								<Popover.Trigger>
+							<Menu.Root>
+								<Menu.Trigger disabled={readOnlyWorkspace}>
 									{#snippet child({ props })}
-										<Button {...props} variant="ghost" size="icon" disabled={readOnlyWorkspace} aria-label="More stat actions" title="More stat actions">
+										<Button {...props} variant="ghost" size="icon" aria-label="More stat actions" title="More stat actions">
 											<EllipsisIcon />
 										</Button>
 									{/snippet}
-								</Popover.Trigger>
-								<Popover.Content align="end" class="w-56 gap-1 p-1.5">
+								</Menu.Trigger>
+								<PocketMenu class="w-56">
 									{#each ['a', 'b'] as const as id (id)}
 										{@const other = id === 'a' ? 'b' : 'a'}
-										<Button variant="ghost" class="justify-start" disabled={id === 'a' ? !hasAChanges : !hasBChanges}
-											onclick={() => replaceColumn(other, id)}>
-											<CopyIcon data-icon="inline-start" /> Copy {id.toUpperCase()} to {other.toUpperCase()}
-										</Button>
+										<Menu.Item disabled={id === 'a' ? !hasAChanges : !hasBChanges} onSelect={() => replaceColumn(other, id)}>
+											<CopyIcon /> Copy {id.toUpperCase()} to {other.toUpperCase()}
+											<span class="menu-gems"><ChangeGem side={id} /><ArrowRightIcon /><ChangeGem side={other} /></span>
+										</Menu.Item>
 									{/each}
-									<Separator />
-									<Button variant="ghost" class="justify-start" disabled={!hasAChanges} onclick={() => replaceColumn('a')}>
-										<EraserIcon data-icon="inline-start" /> Clear A
-									</Button>
-									<Button variant="ghost" class="justify-start" disabled={!hasBChanges} onclick={() => replaceColumn('b')}>
-										<EraserIcon data-icon="inline-start" /> Clear B
-									</Button>
-									<Separator />
-									<Button variant="ghost" class="justify-start" onclick={() => { actionsOpen = false; tipsOpen = true; }}>
-										<KeyboardIcon /> Input tips
-									</Button>
-									<Button variant="destructive" class="justify-start" onclick={() => { actionsOpen = false; resetOpen = true; }}>
-										<RotateCcwIcon data-icon="inline-start" /> Reset build
-									</Button>
-								</Popover.Content>
-							</Popover.Root>
+									<Menu.Separator />
+									{#each ['a', 'b'] as const as id (id)}
+										<Menu.Item disabled={id === 'a' ? !hasAChanges : !hasBChanges} onSelect={() => replaceColumn(id)}>
+											<EraserIcon /> Clear {id.toUpperCase()} <span class="menu-gems"><ChangeGem side={id} /></span>
+										</Menu.Item>
+									{/each}
+									<Menu.Separator />
+									<Menu.Item onSelect={() => tipsOpen = true}><KeyboardIcon /> Input tips</Menu.Item>
+									<Menu.Item class="danger" onSelect={() => resetOpen = true}><RotateCcwIcon /> Reset build</Menu.Item>
+								</PocketMenu>
+							</Menu.Root>
 						</div>
 					</div>
 					{#if workbenchApplyNotice}
@@ -2696,108 +2723,53 @@
 </main>
 {/if}
 
-<Sheet.Root bind:open={preferencesOpen}>
-	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-[min(100vw,25rem)]">
-		<Sheet.Header class="border-b p-5">
-			<Sheet.Title>Preferences</Sheet.Title>
-			<Sheet.Description>{sharingStatus.label}</Sheet.Description>
-		</Sheet.Header>
-		<div class="space-y-5 px-5 pt-4 pb-6">
-			<div class="flex items-center justify-between font-semibold">Appearance <ThemeToggle /></div>
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<span class="font-semibold">Row height</span>
-				<div class="inline-flex gap-1 rounded-xl bg-muted p-1">
-					{#each ['Regular', 'Compact'] as size, i (size)}
-						<Button size="sm" variant={compact === Boolean(i) ? 'default' : 'ghost'} aria-pressed={compact === Boolean(i)} onclick={() => setDensity(Boolean(i))}>{size}</Button>
-					{/each}
-				</div>
-			</div>
-			<Separator />
-			<div class="flex flex-col gap-1">
-				{#if workspaceMode === 'live-edit'}
-					<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; screenshotImportOpen = true; }}><ImagePlusIcon /> Import screenshot</Button>
-					<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; equivalenceOpen = true; }}><ScaleIcon /> Stat equivalence</Button>
-				{/if}
-				<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; tipsOpen = true; }}><KeyboardIcon /> Input tips</Button>
-				<Button variant="ghost" disabled={readOnlyWorkspace} class="justify-start" onclick={() => { preferencesOpen = false; openBuilds('backup'); }}><FoldersIcon /> Backup and recovery</Button>
-				<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; auditOpen = true; }}><ListChecksIcon /> Buffed stats and defenses</Button>
-				<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; resultOpen = true; }}><GaugeIcon /> Damage breakdown</Button>
-			</div>
-		</div>
-	</Sheet.Content>
-</Sheet.Root>
+<PreferencesSheet
+	bind:open={preferencesOpen} {compact} status={sharingStatus.label ?? displayedBuildTitle} onDensity={setDensity}
+	backup={readOnlyWorkspace ? undefined : () => openBuilds('backup')}
+	tips={() => tipsOpen = true}
+	results={() => resultOpen = true}
+	audit={() => auditOpen = true}
+	importStats={workspaceMode === 'live-edit' ? () => screenshotImportOpen = true : undefined}
+	values={workspaceMode !== 'device' ? () => equivalenceOpen = true : undefined}
+/>
 
-<Sheet.Root bind:open={tipsOpen}>
-	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-[min(100vw,26rem)]">
-		<Sheet.Header class="border-b p-5">
-			<Sheet.Title>Input tips</Sheet.Title>
-			<Sheet.Description>Compare two upgrades against your current build.</Sheet.Description>
-		</Sheet.Header>
-		<div class="space-y-5 px-5 pt-4 pb-6 text-base">
-			<p>Enter your current stats in <strong>Base</strong> or import a screenshot. On mobile, tap the numbers under a stat name to edit them.</p>
-			<p>Enter only what each upgrade adds or removes in <strong>Change A</strong> and <strong>Change B</strong>. Use a minus sign for losses.</p>
-			<p>For a bonus of 300 plus 5%, enter <strong>300</strong> in the first field and <strong>5</strong> in the % field.</p>
-			<p>Search accepts abbreviations like <strong>ATK</strong> and <strong>CDMG</strong>. Press Enter to edit the first match and Escape to return to search.</p>
-			<Separator />
-			<h3 class="font-display text-xl font-bold">Keyboard shortcuts</h3>
-			{#each shortcuts as shortcut (shortcut[0])}
-				<div class="flex items-center justify-between text-sm">
-					{shortcut[0]} <kbd class="rounded-md border bg-muted px-2 py-1 text-xs">{shortcut[1]}</kbd>
-				</div>
-			{/each}
-		</div>
-	</Sheet.Content>
-</Sheet.Root>
+<TipsSheet bind:open={tipsOpen} />
 
 <Sheet.Root bind:open={combatOpen}>
-	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-[min(100vw,30rem)]">
-		<Sheet.Header class="border-b p-5">
-			<div class="flex items-center gap-3">
-				{#if selectedClassPreset}<ClassPortrait art={selectedClassArt} />{/if}
-				<div class="flex min-w-0 flex-col gap-1">
-					<Sheet.Title>Combat settings</Sheet.Title>
-					<Sheet.Description>
-						{selectedClassPreset ? selectedClassPreset + ' · ' : ''}{TARGETS[calculator.settings.target].label.replace(/^\[.*?\] /, '')}
-					</Sheet.Description>
-				</div>
-			</div>
-		</Sheet.Header>
-		<div id="parameters" data-collaboration-target="parameters" class="px-5 pt-4 pb-6" inert={readOnlyWorkspace}>
+	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
+		<PocketHeader title="Combat" character={selectedClassPreset ?? 'Blade Master'}>{combatContext}</PocketHeader>
+		<div id="parameters" data-collaboration-target="parameters" class="mx-(--sheet-pad) border-t-2 border-foreground pt-5 pb-6" inert={readOnlyWorkspace}>
 			<div class="mb-5 flex items-center gap-2">
 				<h3 class="font-display text-xl font-semibold">Damage factors</h3>
 				{@render collaborationPanelMarker('parameters')}
-				<Popover.Root bind:open={presetsOpen}>
-					<Popover.Trigger>
+				<Menu.Root>
+					<Menu.Trigger>
 						{#snippet child({ props })}
-							<Button {...props} variant="secondary" size="sm" class="ml-auto">
+							<Button {...props} variant="secondary" size="sm" class="preset-options ml-auto">
 								{activeFactorPreset?.label ?? 'Presets'} <ChevronDownIcon data-icon="inline-end" />
 							</Button>
 						{/snippet}
-					</Popover.Trigger>
-					<Popover.Content align="end" class="w-64 max-w-[calc(100vw-2rem)] gap-1 p-1.5">
+					</Menu.Trigger>
+					<PocketMenu class="w-72">
 						{#if selectedClassPreset}
 							{@const name = selectedClassPreset}
-							<Button variant="ghost" class="justify-start" disabled={!classPresetCustomized}
-								onclick={() => {
-									calculator.settings = applyClassPreset(calculator.settings, name);
-									presetsOpen = false;
-								}}>
+							<Menu.Item disabled={!classPresetCustomized} onSelect={() => calculator.settings = applyClassPreset(calculator.settings, name)}>
 								<RotateCcwIcon /> Restore {selectedClassArt.label} preset
-							</Button>
-							<Separator />
+							</Menu.Item>
+							<Menu.Separator />
 						{/if}
-						{#each QUICK_FACTOR_PRESETS as preset (preset.label)}
-							<Button variant="ghost" class="justify-between" aria-pressed={activeFactorPreset === preset}
-								onclick={() => {
-									calculator.settings = applyQuickPreset(calculator.settings, preset);
-									presetsOpen = false;
-								}}>
-								{preset.label}
-								{#if activeFactorPreset === preset}<CheckIcon />{/if}
-							</Button>
-						{/each}
-					</Popover.Content>
-				</Popover.Root>
+						<Menu.Group>
+							<Menu.GroupHeading class="menu-caption flex justify-between">Preset <span>Skill factor</span></Menu.GroupHeading>
+							{#each QUICK_FACTOR_PRESETS as preset (preset.label)}
+								<Menu.Item onSelect={() => calculator.settings = applyQuickPreset(calculator.settings, preset)}>
+									{preset.label}
+									{#if activeFactorPreset === preset}<CheckIcon />{/if}
+									<span class="ml-auto font-mono text-xs text-muted-foreground">{preset.values.aF.toLocaleString('en-US')}</span>
+								</Menu.Item>
+							{/each}
+						</Menu.Group>
+					</PocketMenu>
+				</Menu.Root>
 			</div>
 			<div class="settings-body">
 				<Field.Group class="grid grid-cols-3 gap-3">
@@ -2844,7 +2816,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Reset this build?</AlertDialog.Title>
 			<AlertDialog.Description>
-				This restores the default stats, buffs and combat settings for “{displayedBuildTitle}” and clears both changes.
+				“{displayedBuildTitle}” will return to its default stats, buffs and combat settings. Both changes will be cleared.
 				{#if workspaceMode === 'live-edit'}Everyone using this build will see the reset.{/if}
 			</AlertDialog.Description>
 		</AlertDialog.Header>
@@ -2856,6 +2828,7 @@
 </AlertDialog.Root>
 
 <BuffsSheet
+	{statLabels}
 	bind:open={buffsOpen}
 	selected={calculator.selectedBuffs}
 	activeCount={activeBuffCount}
@@ -2867,143 +2840,30 @@
 	{#snippet marker()}{@render collaborationPanelMarker('buffs')}{/snippet}
 </BuffsSheet>
 
-<Sheet.Root bind:open={equivalenceOpen}>
-	<Sheet.Content side="right" class="data-[side=right]:w-[min(100vw,44rem)] data-[side=right]:sm:max-w-none overflow-y-auto p-0">
-		<Sheet.Header class="border-b border-border/80 px-5 py-4">
-			<Sheet.Title>Stat equivalence</Sheet.Title>
-			<Sheet.Description>Compare stat gains against your base build {buffed ? 'with buffs' : 'without buffs'}.</Sheet.Description>
-		</Sheet.Header>
-		<div class="p-5">
-			{@render equivalencePanel('sheet')}
-		</div>
-	</Sheet.Content>
-</Sheet.Root>
+<ValuesSheet bind:open={equivalenceOpen} bind:buffed {calculator} {statLabels} context={combatContext} />
 
-<Sheet.Root bind:open={auditOpen}>
-	<Sheet.Content side="right" class="data-[side=right]:w-[min(100vw,34rem)] data-[side=right]:sm:max-w-none overflow-y-auto p-0">
-		<Sheet.Header class="border-b border-border/80 px-5 py-4">
-			<Sheet.Title>Buffed stats and defenses</Sheet.Title>
-			<Sheet.Description>{activeBuffCount} active buffs · {TARGETS[calculator.settings.target].label}</Sheet.Description>
-		</Sheet.Header>
-
-		<div class="space-y-4 p-5">
-			<section class="rounded-lg border border-border bg-card p-4">
-				<h2 class="mb-2 text-sm font-semibold">Buff bonuses</h2>
-				{#each buffDeltaRows as row (row.key)}
-					<div class="flex justify-between gap-2 border-b py-2 text-sm last:border-b-0">
-						<span>{statLabels[row.key]}</span>
-						<span class="text-right text-positive tabular-nums">{formatBuffPair(row.flat, row.percent)}</span>
-					</div>
-				{:else}
-					<p class="text-sm text-muted-foreground">No buffs selected.</p>
-				{/each}
-			</section>
-			<section class="rounded-lg border border-border bg-card">
-				<div class="flex items-center gap-2 border-b border-border/80 px-4 py-3">
-					<BadgePercentIcon class="size-4 text-primary" />
-					<h2 class="text-sm font-semibold">Buffed stats</h2>
-				</div>
-				<div class="max-h-[24rem] overflow-y-auto p-4">
-					<div class="space-y-2">
-						{#each STAT_KEYS as key (key)}
-							<div class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-border/60 pb-2 text-xs last:border-b-0 last:pb-0">
-								<span class="truncate text-muted-foreground">{statLabels[key]}</span>
-								<span class="font-medium tabular-nums">{buffedUiStats[key][0]}</span>
-								<span class="text-muted-foreground tabular-nums">{buffedUiStats[key][1]}</span>
-							</div>
-						{/each}
-					</div>
-				</div>
-			</section>
-
-			<section class="rounded-lg border border-border bg-card">
-				<div class="flex items-center gap-2 border-b border-border/80 px-4 py-3">
-					<TargetIcon class="size-4 text-primary" />
-					<h2 class="text-sm font-semibold">Target defenses</h2>
-				</div>
-				<div class="grid gap-3 p-4">
-					{#each ENEMY_TYPES as enemy (enemy)}
-						<div class="space-y-2 border-b border-border/70 pb-3 last:border-b-0 last:pb-0">
-							<div class="text-xs font-semibold uppercase text-muted-foreground">{enemy}</div>
-							<div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-								<span class="text-muted-foreground">Scaling</span>
-								<span class="text-right tabular-nums">{report.defenses[enemy].multiplier}</span>
-								<span class="text-muted-foreground">Flat</span>
-								<span class="text-right tabular-nums">{report.defenses[enemy].flat.toLocaleString()}</span>
-								<span class="text-muted-foreground">Mitigation</span>
-								<span class="text-right tabular-nums">{formatPercent(report.defenses[enemy].mitigation)}</span>
-								<span class="text-muted-foreground">Phasing</span>
-								<span class="text-right tabular-nums">{formatPercent(report.defenses[enemy].phasing)}</span>
-							</div>
-						</div>
-					{/each}
-				</div>
-			</section>
-		</div>
-	</Sheet.Content>
-</Sheet.Root>
+<StatsSheet bind:open={auditOpen} {report} {statLabels} context={combatContext} count={activeBuffCount} />
 
 <ScreenshotImportSheet
 	bind:open={screenshotImportOpen}
 	baseStats={calculator.stats}
+	buildName={displayedBuildTitle}
 	onApply={applyScreenshotImportResult}
 />
 
-<Sheet.Root bind:open={gearImportOpen}>
-	<Sheet.Content side="right" class="data-[side=right]:w-[min(100vw,30rem)] data-[side=right]:sm:max-w-none overflow-y-auto p-0">
-		<Sheet.Header class="border-b border-border/80 px-5 py-4">
-			<Sheet.Title>Import gear comparison</Sheet.Title>
-			<Sheet.Description>
-				Both comparison columns already contain values. Choose which one to replace.
-			</Sheet.Description>
-		</Sheet.Header>
-
-		{#if pendingGearImport}
-			<div class="flex flex-col gap-5 p-5">
-				<div class="flex flex-col gap-2">
-					<div class="flex flex-wrap items-center gap-2">
-						<Badge variant="secondary">{pendingGearImport.item.pieceType}</Badge>
-						{#if pendingGearImport.item.enchantLevel !== undefined}
-							<Badge variant="outline">Lv. {pendingGearImport.item.enchantLevel}</Badge>
-						{/if}
-					</div>
-					<p class="text-sm font-medium">{pendingGearImport.label}</p>
-					<p class="text-sm text-muted-foreground">
-						Your base stats, buffs, class preset, settings, and the other comparison column will stay unchanged.
-					</p>
-				</div>
-
-				{#if pendingGearImport.omitted.length > 0}
-					<div class="flex flex-col gap-2 rounded-md border border-border/80 bg-muted/30 p-3">
-						<p class="text-sm font-medium">Not modeled by this calculator</p>
-						<p class="text-sm text-muted-foreground">
-							{pendingGearImport.omitted.map((line) => line.stat).join(', ')}
-						</p>
-					</div>
-				{/if}
-
-				<div class="flex flex-wrap gap-2">
-					<Button onclick={() => replaceChangeWithPendingGearImport('a')}>
-						Replace Change A
-					</Button>
-					<Button variant="secondary" onclick={() => replaceChangeWithPendingGearImport('b')}>
-						Replace Change B
-					</Button>
-					<Button variant="outline" onclick={cancelPendingGearImports}>
-						Cancel
-					</Button>
-				</div>
-			</div>
-		{/if}
-	</Sheet.Content>
-</Sheet.Root>
+<GearSheet
+	bind:open={gearImportOpen} candidate={pendingGearImport} remaining={pendingGearImports.length}
+	{statLabels} {results} replace={replaceChangeWithPendingGearImport} cancel={cancelPendingGearImports}
+/>
 
 <BuildsSharingSheet
 	bind:open={buildsSharingOpen}
 	bind:recoveryDialogOpen
 	bind:activeTab={buildsSharingTab}
 	builds={buildSummaries}
-	activeBuildId={localLibrary.activeBuildId}
+	buildName={displayedBuildTitle}
+	activeBuildId={workspaceMode === 'device' ? localLibrary.activeBuildId : liveLocalBuildId}
+	{backupNotice}
 	mode={workspaceMode}
 	liveShare={liveShareSummary}
 	{snapshotUrl}
@@ -3012,6 +2872,8 @@
 	{recoveredLiveSharesStatus}
 	{recoveredLiveSharesError}
 	status={sharingStatus}
+	{backupError}
+	onClearBackup={clearBackupStatus}
 	error={sharingError ?? storageError}
 	onSelectBuild={openLocalBuild}
 	onCreateBuild={createDeviceBuild}
@@ -3289,65 +3151,5 @@
 			value={value}
 			onValueChange={(next) => updateSlider(key, Number(next))}
 		/>
-	</div>
-{/snippet}
-
-{#snippet equivalencePanel(prefix: string)}
-	<Tabs.Tabs bind:value={equivalenceTab}>
-		<div class="flex flex-wrap items-center justify-between gap-3">
-			<Tabs.List>
-				<Tabs.Trigger value="damage">Damage %</Tabs.Trigger>
-				<Tabs.Trigger value="critical">Critical</Tabs.Trigger>
-			</Tabs.List>
-			{#if equivalenceTab === 'critical'}
-				<Badge variant="secondary">
-					{equivalence.criticalIncrease.toFixed(5)}% damage
-				</Badge>
-			{/if}
-		</div>
-		<Tabs.Content value="damage" class="mt-3 flex flex-col gap-4">
-			<div class="equivalence-input">
-				<Label for={`${prefix}-eq-percent`}>Damage increase</Label>
-				<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-					<Input id={`${prefix}-eq-percent`} step="any" type="number" bind:value={equivalenceValues.perc} class="text-right tabular-nums" />
-					<span class="text-sm text-muted-foreground">%</span>
-				</div>
-			</div>
-			{@render equivalenceTable(equivalence.percent, 'Flat needed', '% needed')}
-		</Tabs.Content>
-		<Tabs.Content value="critical" class="mt-3 flex flex-col gap-4">
-			<div class="equivalence-input">
-				<Label for={`${prefix}-eq-critical`}>Critical damage</Label>
-				<Input id={`${prefix}-eq-critical`} step="any" type="number" bind:value={equivalenceValues.critical} class="text-right tabular-nums" />
-			</div>
-			{@render equivalenceTable(equivalence.critical, 'Flat needed', '% needed')}
-		</Tabs.Content>
-	</Tabs.Tabs>
-{/snippet}
-
-{#snippet equivalenceTable(
-	values: Record<StatKey, [string, string]>,
-	valueHeading: string,
-	percentHeading: string
-)}
-	<div class="equivalence-table overflow-hidden rounded-xl border">
-		<Table.Table>
-			<Table.TableHeader>
-				<Table.TableRow>
-					<Table.TableHead>Stat</Table.TableHead>
-					<Table.TableHead class="text-right">{valueHeading}</Table.TableHead>
-					<Table.TableHead class="text-right">{percentHeading}</Table.TableHead>
-				</Table.TableRow>
-			</Table.TableHeader>
-			<Table.TableBody>
-				{#each STAT_KEYS as key (key)}
-					<Table.TableRow>
-						<Table.TableCell>{statLabels[key]}</Table.TableCell>
-						<Table.TableCell class="text-right tabular-nums">{equivalentValue(values[key][0])}</Table.TableCell>
-						<Table.TableCell class="text-right tabular-nums">{equivalentValue(values[key][1])}</Table.TableCell>
-					</Table.TableRow>
-				{/each}
-			</Table.TableBody>
-		</Table.Table>
 	</div>
 {/snippet}

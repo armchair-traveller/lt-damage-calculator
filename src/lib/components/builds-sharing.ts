@@ -41,6 +41,8 @@ export interface BuildSummary {
 	id: string;
 	name: string;
 	updatedAt: string;
+	classPreset?: string;
+	target?: string;
 	hasLiveShare?: boolean;
 	liveSharePinned?: boolean;
 	liveShareExpiresAt?: string | null;
@@ -81,6 +83,10 @@ export interface BuildsSharingSheetProps {
 	activeTab?: BuildsSharingTab;
 	builds?: readonly BuildSummary[];
 	activeBuildId?: string | null;
+	buildName?: string;
+	backupNotice?: string;
+	backupError?: string | null;
+	onClearBackup?: () => void;
 	mode?: BuildsSharingMode;
 	liveShare?: LiveShareSummary | null;
 	snapshotUrl?: string | null;
