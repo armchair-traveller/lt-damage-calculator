@@ -1,19 +1,16 @@
-import { randomUUID } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 
-import { mintLocalFirstToken, verifyLocalFirstIdentityProof } from 'jazz-napi';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { deploy, startLocalJazzServer, type LocalJazzServerHandle } from 'jazz-tools/testing';
+import { createDefaultState } from '#lib/calculator/model.js';
+import { createSnapshotEnvelope } from '#lib/calculator/snapshot-codec.js';
+import { app } from '#lib/jazz.generated.js';
 
-import { createDefaultState } from '$lib/calculator/model';
-import { createSnapshotEnvelope } from '$lib/calculator/snapshot-codec';
-import { LIVE_BUILD_IDENTITY_AUDIENCE } from '$lib/live-builds/contracts';
-import { permissions } from '$lib/permissions';
-import { app } from '$lib/schema';
-
-import { getLiveBuildJazzContext, shutdownLiveBuildJazzContext } from './jazz-context';
-import { LiveBuildError } from './errors';
-import { JazzLiveBuildRepository } from './repository';
+import { requireLiveBuildActor } from './auth.js';
+import * as context from './jazz-context.js';
+import { createDeviceRequest, useTestJazz } from './test-jazz.js';
+import { LiveBuildError } from './errors.js';
+import { JazzLiveBuildRepository } from './repository.js';
 import {
+	MAX_LIVE_BUILD_EDITORS_PER_GENERATION,
 	cleanupExpiredLiveBuilds,
 	createLiveBuild,
 	deleteLiveBuild,
@@ -23,89 +20,50 @@ import {
 	pinLiveBuild,
 	redeemLiveBuildEdit,
 	rotateLiveBuildEditLink
-} from './service';
+} from './service.js';
 
-const APP_ID = randomUUID();
-const BACKEND_SECRET = `backend-${randomUUID()}`;
-const ADMIN_SECRET = `admin-${randomUUID()}`;
 const ORIGIN = 'https://calculator.example';
+useTestJazz();
 
-let server: LocalJazzServerHandle;
-
-function actor(fill: number): string {
-	const secret = Buffer.alloc(32, fill).toString('base64url');
-	const proof = mintLocalFirstToken(secret, LIVE_BUILD_IDENTITY_AUDIENCE, 60);
-	return verifyLocalFirstIdentityProof(proof, LIVE_BUILD_IDENTITY_AUDIENCE).id;
+async function actor() {
+	return requireLiveBuildActor(await createDeviceRequest());
 }
-
-function localFirstIdentity(fill: number): { id: string; token: string } {
-	const secret = Buffer.alloc(32, fill).toString('base64url');
-	const token = mintLocalFirstToken(secret, APP_ID, 60);
-	return { id: verifyLocalFirstIdentityProof(token, APP_ID).id, token };
-}
-
-beforeAll(async () => {
-	server = await startLocalJazzServer({
-		appId: APP_ID,
-		backendSecret: BACKEND_SECRET,
-		adminSecret: ADMIN_SECRET,
-		inMemory: true
-	});
-	await deploy({
-		appId: APP_ID,
-		serverUrl: server.url,
-		adminSecret: ADMIN_SECRET,
-		schema: app,
-		permissions
-	});
-	process.env.PUBLIC_JAZZ_APP_ID = APP_ID;
-	process.env.PUBLIC_JAZZ_SERVER_URL = server.url;
-	process.env.JAZZ_BACKEND_SECRET = BACKEND_SECRET;
-	delete process.env.JAZZ_ADMIN_SECRET;
-}, 20_000);
-
-afterAll(async () => {
-	await shutdownLiveBuildJazzContext();
-	await server.stop();
-}, 20_000);
 
 describe('Jazz-backed live build lifecycle', () => {
 	it('allows accountless visitors to publish only owned, non-authoritative presence', async () => {
-		const creator = localFirstIdentity(21);
-		const visitor = localFirstIdentity(22);
-		const stranger = localFirstIdentity(23);
+		const creator = await actor();
+		const visitor = await actor();
+		const stranger = await actor();
 		const snapshot = createSnapshotEnvelope({
 			title: 'Presence room',
 			state: createDefaultState()
 		});
 		const first = await createLiveBuild(
-			creator.id,
+			creator,
 			{ title: 'Presence room', snapshot },
 			ORIGIN
 		);
 		const second = await createLiveBuild(
-			creator.id,
+			creator,
 			{ title: 'Another room', snapshot },
 			ORIGIN
 		);
-		const repository = new JazzLiveBuildRepository(creator.id);
+		const repository = await JazzLiveBuildRepository.open(creator);
 		const firstRow = await repository.findBuildBySlug(first.build.publicSlug);
 		const secondRow = await repository.findBuildBySlug(second.build.publicSlug);
 		expect(firstRow).not.toBeNull();
 		expect(secondRow).not.toBeNull();
 
-		const context = getLiveBuildJazzContext();
-		const visitorDb = await context.forRequest({
-			headers: { authorization: `Bearer ${visitor.token}` }
-		});
-		const strangerDb = await context.forRequest({
-			headers: { authorization: `Bearer ${stranger.token}` }
-		});
+		const client = await context.getLiveBuildJazzContext().createClient();
+		const visitorDb = await client.forUser(visitor);
+		const strangerDb = await client.forUser(stranger);
+		await expect(visitorDb.all(app.liveBuildEditCapabilities, { tier: 'remote' })).resolves.toEqual([]);
+		await expect(visitorDb.all(app.liveBuildEditors, { tier: 'remote' })).resolves.toEqual([]);
 		const presence = await visitorDb
 			.insert(app.liveBuildPresence, {
 				build_id: firstRow!.id,
 				generation: firstRow!.editGeneration,
-				user_id: visitor.id,
+				user_id: visitor.identity.subject,
 				session_id: 'visitor-tab',
 				mode: 'view',
 				target: null,
@@ -119,7 +77,7 @@ describe('Jazz-backed live build lifecycle', () => {
 				.insert(app.liveBuildPresence, {
 					build_id: firstRow!.id,
 					generation: firstRow!.editGeneration,
-					user_id: stranger.id,
+					user_id: stranger.identity.subject,
 					session_id: 'forged-owner',
 					mode: 'view',
 					target: null,
@@ -133,7 +91,7 @@ describe('Jazz-backed live build lifecycle', () => {
 				.insert(app.liveBuildPresence, {
 					build_id: firstRow!.id,
 					generation: firstRow!.editGeneration + 1,
-					user_id: visitor.id,
+					user_id: visitor.identity.subject,
 					session_id: 'future-generation',
 					mode: 'view',
 					target: null,
@@ -156,40 +114,44 @@ describe('Jazz-backed live build lifecycle', () => {
 			.wait({ tier: 'global' });
 		const publicRows = await strangerDb.all(
 			app.liveBuildPresence.where({ id: presence.id }),
-			{ tier: 'global' }
+			{ tier: 'remote' }
 		);
 		expect(publicRows).toHaveLength(1);
 
-		// Jazz 2 cannot compare OLD and NEW row columns in update permissions. A
-		// custom client can retarget only its own disposable UI row to another
-		// current room; doing so never grants authority over durable build data.
-		await visitorDb
-			.update(app.liveBuildPresence, presence.id, {
-				build_id: secondRow!.id,
-				generation: secondRow!.editGeneration,
-				mode: 'edit'
-			})
-			.wait({ tier: 'global' });
+		// An owned heartbeat cannot be moved into a different build or tab.
+		await expect(async () =>
+			visitorDb
+				.update(app.liveBuildPresence, presence.id, {
+					build_id: secondRow!.id,
+					generation: secondRow!.editGeneration,
+					mode: 'edit'
+				})
+				.wait({ tier: 'global' })
+		).rejects.toThrow();
 		await expect(async () =>
 			visitorDb
 				.update(app.liveBuilds, secondRow!.id, { title: 'Forged edit' })
 				.wait({ tier: 'global' })
 		).rejects.toThrow();
 		await expect(
-			patchLiveBuild(second.build.publicSlug, visitor.id, {
+			patchLiveBuild(second.build.publicSlug, visitor, {
 				baseRevision: second.build.revision,
 				changes: [{ path: '/title', before: second.build.title, after: 'Forged edit' }]
 			})
 		).rejects.toMatchObject({ status: 403, code: 'forbidden' });
 
 		await visitorDb.delete(app.liveBuildPresence, presence.id).wait({ tier: 'global' });
-		await deleteLiveBuild(first.build.publicSlug, creator.id);
-		await deleteLiveBuild(second.build.publicSlug, creator.id);
+		await client.close();
+		await deleteLiveBuild(first.build.publicSlug, creator);
+		await deleteLiveBuild(second.build.publicSlug, creator);
 	}, 40_000);
 
 	it('recovers creator-owned builds without exposing editor access or internal fields', async () => {
-		const creator = actor(17);
-		const editor = actor(18);
+		// The alpha.53 API stored this synthetic key's identity as creator_id.
+		const deviceKey = `jazz-auth-v1:${Buffer.alloc(32, 21).toString('base64url')}`;
+		const creator = await requireLiveBuildActor(await createDeviceRequest({ deviceKey }));
+		expect(creator.identity.subject).toBe('ea15ca65-5bc6-5583-aea4-77b71775b10a');
+		const editor = await actor();
 		const snapshot = createSnapshotEnvelope({
 			title: 'Recoverable setup',
 			state: createDefaultState()
@@ -207,7 +169,8 @@ describe('Jazz-backed live build lifecycle', () => {
 		).resolves.toMatchObject({ role: 'editor' });
 		await expect(listLiveBuilds(editor)).resolves.toEqual({ builds: [] });
 
-		const recovered = await listLiveBuilds(creator);
+		const restored = await requireLiveBuildActor(await createDeviceRequest({ deviceKey }));
+		const recovered = await listLiveBuilds(restored);
 		expect(recovered.builds).toHaveLength(1);
 		expect(recovered.builds[0]).toMatchObject({
 			publicSlug: created.build.publicSlug,
@@ -239,12 +202,14 @@ describe('Jazz-backed live build lifecycle', () => {
 	}, 40_000);
 
 	it('creates, grants, patches, rotates, pins and stops a live build', async () => {
-		const creator = actor(13);
-		const editor = actor(14);
+		const creator = await actor();
+		const editor = await actor();
 		const snapshot = createSnapshotEnvelope({ title: 'Raid setup', state: createDefaultState() });
 		const created = await createLiveBuild(creator, { title: 'Raid setup', snapshot }, ORIGIN);
 
 		expect(created.build.role).toBe('creator');
+		await expect(pinLiveBuild(created.build.publicSlug, creator, { pinned: false }))
+			.resolves.toMatchObject({ pinned: false, revision: 1 });
 		expect(created.links.viewUrl).toContain(`#share=${created.build.publicSlug}`);
 		expect((await getLiveBuild(created.build.publicSlug, null)).role).toBe('viewer');
 
@@ -252,17 +217,17 @@ describe('Jazz-backed live build lifecycle', () => {
 			editSecret: created.editSecret
 		});
 		expect(redeemed.role).toBe('editor');
-		const repository = new JazzLiveBuildRepository(creator);
+		const repository = await JazzLiveBuildRepository.open(creator);
 		const storedBuild = await repository.findBuildBySlug(created.build.publicSlug);
 		expect(storedBuild).not.toBeNull();
 		expect(await repository.listEditors(storedBuild!.id)).toHaveLength(1);
 		expect(await repository.listCapabilities(storedBuild!.id)).toHaveLength(1);
-		const backendDb = getLiveBuildJazzContext().asBackend();
+		const backendDb = await context.getLiveBuildDb();
 		await backendDb
 			.insert(app.liveBuildPresence, {
 				build_id: storedBuild!.id,
 				generation: storedBuild!.editGeneration,
-				user_id: creator,
+				user_id: creator.identity.subject,
 				session_id: 'before-rotation',
 				mode: 'edit',
 				target: 'stat:base:attack:flat',
@@ -308,7 +273,7 @@ describe('Jazz-backed live build lifecycle', () => {
 			.insert(app.liveBuildPresence, {
 				build_id: storedBuild!.id,
 				generation: 2,
-				user_id: creator,
+				user_id: creator.identity.subject,
 				session_id: 'before-stop',
 				mode: 'edit',
 				target: null,
@@ -321,8 +286,85 @@ describe('Jazz-backed live build lifecycle', () => {
 		await expect(getLiveBuild(created.build.publicSlug, null)).rejects.toBeInstanceOf(LiveBuildError);
 	}, 40_000);
 
+	it('rejects a competing same-field edit with the accepted revision', async ({ onTestFinished }) => {
+		const creator = await actor();
+		const editor = await actor();
+		const title = 'Concurrent edits';
+		const snapshot = createSnapshotEnvelope({ title, state: createDefaultState() });
+		const { build, editSecret } = await createLiveBuild(creator, { title, snapshot }, ORIGIN);
+		await redeemLiveBuildEdit(build.publicSlug, editor, { editSecret });
+
+		// Separate backend clients simulate two serverless instances writing to one core.
+		const otherClient = await context.getLiveBuildJazzContext().createClient();
+		const getDb = context.getLiveBuildDb;
+		const route = vi.spyOn(context, 'getLiveBuildDb').mockImplementation((user) =>
+			user === editor ? otherClient.withAttribution(editor) : getDb(user)
+		);
+		onTestFinished(async () => {
+			route.mockRestore();
+			await otherClient.close();
+		});
+
+		const results = await Promise.allSettled(
+			[creator, editor].map((user, i) =>
+				patchLiveBuild(build.publicSlug, user, {
+					baseRevision: 1,
+					changes: [{ path: '/title', before: title, after: `Edit ${i}` }]
+				})
+			)
+		);
+		const accepted = results.filter((result) => result.status === 'fulfilled');
+		const rejected = results.filter((result) => result.status === 'rejected');
+		expect(accepted).toHaveLength(1);
+		expect(rejected).toHaveLength(1);
+		const stored = await getLiveBuild(build.publicSlug, creator);
+		expect(stored.revision).toBe(2);
+		expect(stored.title).toBe(accepted[0].value.title);
+		expect(rejected[0].reason).toMatchObject({
+			status: 409,
+			code: 'conflict',
+			details: { build: { revision: 2, title: stored.title } }
+		});
+		await deleteLiveBuild(build.publicSlug, creator);
+	}, 40_000);
+
+	it('grants only the final editor slot to concurrent redeemers', async () => {
+		const creator = await actor();
+		const first = await actor();
+		const second = await actor();
+		const title = 'Last editor slot';
+		const snapshot = createSnapshotEnvelope({ title, state: createDefaultState() });
+		const { build, editSecret } = await createLiveBuild(creator, { title, snapshot }, ORIGIN);
+		const repository = await JazzLiveBuildRepository.open(creator);
+		const row = await repository.findBuildBySlug(build.publicSlug);
+		const db = await context.getLiveBuildDb();
+		const seed = await db.transaction((tx) => {
+			for (let i = 1; i < MAX_LIVE_BUILD_EDITORS_PER_GENERATION; i++) {
+				tx.insert(app.liveBuildEditors, {
+					build_id: row!.id,
+					user_id: `existing-editor-${i}`,
+					generation: row!.editGeneration,
+					revoked: false,
+					redeemedAt: new Date()
+				});
+			}
+		});
+		await seed.wait({ tier: 'global' });
+		const results = await Promise.allSettled(
+			[first, second].map((user) => redeemLiveBuildEdit(build.publicSlug, user, { editSecret }))
+		);
+		const rejected = results.filter((result) => result.status === 'rejected');
+		expect(rejected).toHaveLength(1);
+		expect(rejected[0].reason).toMatchObject({ status: 429, code: 'quota_exceeded' });
+		const winner = results[0].status === 'fulfilled' ? first : second;
+		await expect(redeemLiveBuildEdit(build.publicSlug, winner, { editSecret }))
+			.resolves.toMatchObject({ role: 'editor' });
+		expect(await repository.listEditors(row!.id)).toHaveLength(MAX_LIVE_BUILD_EDITORS_PER_GENERATION);
+		await deleteLiveBuild(build.publicSlug, creator);
+	}, 40_000);
+
 	it('cleans up an expired unpinned build', async () => {
-		const creator = actor(15);
+		const creator = await actor();
 		const snapshot = createSnapshotEnvelope({ title: 'Temporary', state: createDefaultState() });
 		const oldNow = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
 		const created = await createLiveBuild(creator, { title: 'Temporary', snapshot }, ORIGIN, oldNow);
@@ -335,19 +377,19 @@ describe('Jazz-backed live build lifecycle', () => {
 	}, 40_000);
 
 	it('uses system update time for presence retention instead of a client timestamp', async () => {
-		const creator = actor(24);
+		const creator = await actor();
 		const now = new Date();
 		const snapshot = createSnapshotEnvelope({ title: 'Active room', state: createDefaultState() });
 		const created = await createLiveBuild(creator, { title: 'Active room', snapshot }, ORIGIN, now);
-		const repository = new JazzLiveBuildRepository(creator);
+		const repository = await JazzLiveBuildRepository.open(creator);
 		const build = await repository.findBuildBySlug(created.build.publicSlug);
 		expect(build).not.toBeNull();
-		const backendDb = getLiveBuildJazzContext().asBackend();
+		const backendDb = await context.getLiveBuildDb();
 		await backendDb
 			.insert(app.liveBuildPresence, {
 				build_id: build!.id,
 				generation: build!.editGeneration,
-				user_id: creator,
+				user_id: creator.identity.subject,
 				session_id: 'forged-future-heartbeat',
 				mode: 'edit',
 				target: null,
@@ -371,7 +413,7 @@ describe('Jazz-backed live build lifecycle', () => {
 	}, 40_000);
 
 	it('expires an unpinned build relative to its last successful edit', async () => {
-		const creator = actor(16);
+		const creator = await actor();
 		const snapshot = createSnapshotEnvelope({ title: 'Pinned archive', state: createDefaultState() });
 		const lastEditedAt = new Date('2026-01-01T00:00:00.000Z');
 		const created = await createLiveBuild(

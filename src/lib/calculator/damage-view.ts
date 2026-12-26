@@ -1,6 +1,6 @@
-import { COMPARISON_METRICS, formatDisplayIncrease, formatPointDelta } from './comparison-view.js';
-import { classifyDisplayedComparison } from './comparison.js';
-import { applyClassPreset, createDefaultState, type calculateDashboard, type StatKey } from './model.js';
+import { COMPARISON_METRICS, formatDisplayIncrease, formatPointDelta } from './comparison-view.ts';
+import { classifyDisplayedComparison } from './comparison.ts';
+import { applyClassPreset, createDefaultState, type calculateDashboard, type StatKey } from './model.ts';
 
 type Dashboard = ReturnType<typeof calculateDashboard>;
 export type DamageView = ReturnType<typeof damageView>;

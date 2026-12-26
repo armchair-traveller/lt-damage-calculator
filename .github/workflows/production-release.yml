@@ -30,37 +30,16 @@ jobs:
             exit 1
           fi
 
-      - name: Verify required release secrets
-        shell: bash
-        env:
-          JAZZ_PRODUCTION_APP_ID: ${{ secrets.JAZZ_PRODUCTION_APP_ID }}
-          JAZZ_PRODUCTION_SERVER_URL: ${{ secrets.JAZZ_PRODUCTION_SERVER_URL }}
-          JAZZ_PRODUCTION_ADMIN_SECRET: ${{ secrets.JAZZ_PRODUCTION_ADMIN_SECRET }}
-        run: |
-          missing=0
-          required=( \
-            JAZZ_PRODUCTION_APP_ID \
-            JAZZ_PRODUCTION_SERVER_URL \
-            JAZZ_PRODUCTION_ADMIN_SECRET
-          )
-          for variable in "${required[@]}"
-          do
-            if [[ -z "${!variable:-}" ]]; then
-              echo "::error::Missing production environment secret: ${variable}"
-              missing=1
-            fi
-          done
-          exit "$missing"
-
       - name: Checkout selected commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: "npm"
 
       - name: Install dependencies
@@ -70,38 +49,15 @@ jobs:
         run: npm run jazz:validate
 
       - name: Check
-        env:
-          # Compile-time presence only; Vercel builds with its own environment settings.
-          OPENAI_API_KEY: ci-placeholder
         run: npm run check
 
       - name: Test
-        env:
-          OPENAI_API_KEY: ci-placeholder
         run: npm test
 
-      - name: Publish production Jazz schema and permissions
+      - name: Publish and verify the production Jazz bundle
+        timeout-minutes: 3
         env:
           PUBLIC_JAZZ_APP_ID: ${{ secrets.JAZZ_PRODUCTION_APP_ID }}
-          PUBLIC_JAZZ_SERVER_URL: ${{ secrets.JAZZ_PRODUCTION_SERVER_URL }}
+          JAZZ_SERVER_URL: ${{ secrets.JAZZ_PRODUCTION_SERVER_URL }}
           JAZZ_ADMIN_SECRET: ${{ secrets.JAZZ_PRODUCTION_ADMIN_SECRET }}
-        run: |
-          npx --no-install jazz-tools deploy "$PUBLIC_JAZZ_APP_ID" \
-            --schema-dir src/lib \
-            --migrations-dir src/lib/migrations \
-            --server-url "$PUBLIC_JAZZ_SERVER_URL" \
-            --admin-secret "$JAZZ_ADMIN_SECRET"
-
-      - name: Verify production Jazz permission head
-        env:
-          PUBLIC_JAZZ_APP_ID: ${{ secrets.JAZZ_PRODUCTION_APP_ID }}
-          PUBLIC_JAZZ_SERVER_URL: ${{ secrets.JAZZ_PRODUCTION_SERVER_URL }}
-          JAZZ_ADMIN_SECRET: ${{ secrets.JAZZ_PRODUCTION_ADMIN_SECRET }}
-        run: |
-          npx --no-install jazz-tools permissions status "$PUBLIC_JAZZ_APP_ID" \
-            --schema-dir src/lib \
-            --server-url "$PUBLIC_JAZZ_SERVER_URL" \
-            --admin-secret "$JAZZ_ADMIN_SECRET" \
-            | tee /tmp/jazz-permissions-status.log
-          grep -F "Current server permissions already target this structural schema." \
-            /tmp/jazz-permissions-status.log
+        run: node scripts/publish-jazz.ts

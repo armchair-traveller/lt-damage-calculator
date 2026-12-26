@@ -1,0 +1,53 @@
+{
+  "$schema": "https://jazz.tools/schemas/jazz.permissions.v1.json",
+  "$generated": {
+    "by": "jazz-tools generate from schema.ts — edit the TypeScript, not this file",
+    "sha256": "33bfddbc481a7a59f02fd9096c09a5b39ef6e13d37502cabbd3f1fdfac88c80b"
+  },
+  "tables": {
+    "liveBuildEditCapabilities": {
+      "read": "false",
+      "insert": "false",
+      "update": "false",
+      "delete": "false"
+    },
+    "liveBuildEditors": { "read": "false", "insert": "false", "update": "false", "delete": "false" },
+    "liveBuildPresence": {
+      "read": "true",
+      "readHistory": "false",
+      "insert": {
+        "allOf": [
+          { "allOf": ["$createdBy = session.user", "user_id = session.identity.subject"] },
+          "exists liveBuilds(id = this.build_id, editGeneration = this.generation)"
+        ]
+      },
+      "update": {
+        "old": {
+          "allOf": [
+            { "allOf": ["$createdBy = session.user", "user_id = session.identity.subject"] },
+            "exists liveBuilds(id = this.build_id, editGeneration = this.generation)"
+          ]
+        },
+        "new": {
+          "allOf": [
+            {
+              "allOf": [
+                { "allOf": ["$createdBy = session.user", "user_id = session.identity.subject"] },
+                "exists liveBuilds(id = this.build_id, editGeneration = this.generation)"
+              ]
+            },
+            "exists liveBuildPresence(id = this.id, build_id = this.build_id, generation = this.generation, session_id = this.session_id)"
+          ]
+        }
+      },
+      "delete": { "allOf": ["$createdBy = session.user", "user_id = session.identity.subject"] }
+    },
+    "liveBuilds": {
+      "read": "true",
+      "readHistory": "false",
+      "insert": "false",
+      "update": "false",
+      "delete": "false"
+    }
+  }
+}

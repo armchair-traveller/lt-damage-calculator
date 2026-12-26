@@ -2,16 +2,16 @@
 
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
-	import ClassPortrait from '$lib/components/class-portrait.svelte';
-	import PocketHeader from '$lib/components/pocket-header.svelte';
-	import { getClassArt } from '$lib/calculator/class-art.js';
-	import mascot from '$lib/assets/mascot.png';
+	import ClassPortrait from '#lib/components/class-portrait.svelte';
+	import PocketHeader from '#lib/components/pocket-header.svelte';
+	import { getClassArt } from '#lib/calculator/class-art.js';
+	import mascot from '#lib/assets/mascot.png';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import { DropdownMenu as Menu } from 'bits-ui';
-	import PocketMenu from '$lib/components/pocket-menu.svelte';
-	import { MAX_LOCAL_BUILD_NAME_LENGTH } from '$lib/calculator/local-build-library.js';
-	import AlertCircleIcon from '@lucide/svelte/icons/alert-circle';
+	import PocketMenu from '#lib/components/pocket-menu.svelte';
+	import { MAX_LOCAL_BUILD_NAME_LENGTH } from '#lib/calculator/local-build-library.js';
+	import AlertCircleIcon from '@lucide/svelte/icons/circle-exclamation-point';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import CheckIcon from '@lucide/svelte/icons/check';
@@ -33,22 +33,22 @@
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import Share2Icon from '@lucide/svelte/icons/share-2';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import Trash2Icon from '@lucide/svelte/icons/trash';
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import XIcon from '@lucide/svelte/icons/x';
-	import * as Alert from '$lib/components/ui/alert/index.js';
-	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
-	import { Badge } from '$lib/components/ui/badge/index.js';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Dialog from '$lib/components/ui/dialog/index.js';
-	import * as Empty from '$lib/components/ui/empty/index.js';
-	import * as Field from '$lib/components/ui/field/index.js';
-	import * as InputGroup from '$lib/components/ui/input-group/index.js';
-	import { Separator } from '$lib/components/ui/separator/index.js';
-	import * as Sheet from '$lib/components/ui/sheet/index.js';
-	import { Spinner } from '$lib/components/ui/spinner/index.js';
-	import * as Tabs from '$lib/components/ui/tabs/index.js';
-	import { Textarea } from '$lib/components/ui/textarea/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import * as Tabs from '#lib/components/ui/tabs/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import type {
 		Awaitable,
 		BuildsSharingAction,
@@ -704,7 +704,7 @@
 								<span role="status" class="sr-only">{visibleBuilds.length} matching drafts</span>
 							{/if}
 							{#each visibleBuilds as build (build.id)}
-								{@const current = build.id === activeBuildId}
+								{const current = $derived(build.id === activeBuildId)}
 								<div class="build" data-current={current}>
 									{#if editor?.build?.id === build.id}
 										{@render nameEditor()}
@@ -965,7 +965,11 @@
 											<Field.Field data-invalid={restoreInvalid || undefined}>
 												<div class="flex items-center justify-between gap-3">
 													<Field.Label for={`${componentId}-recovery-phrase`}>Recovery phrase</Field.Label>
-													<span class="text-xs text-muted-foreground tabular-nums" class:text-positive={restoreWordCount === 24} class:text-destructive={restoreWordCount > 24}>{restoreWordCount} / 24 words</span>
+													<span class={['text-xs tabular-nums', {
+														'text-muted-foreground': restoreWordCount < 24,
+														'text-positive': restoreWordCount === 24,
+														'text-destructive': restoreWordCount > 24
+													}]}>{restoreWordCount} / 24 words</span>
 												</div>
 												<Textarea
 													id={`${componentId}-recovery-phrase`}

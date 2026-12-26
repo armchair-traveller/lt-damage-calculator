@@ -1,10 +1,9 @@
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
-import { requireLiveBuildActor } from '$lib/server/live-builds/auth';
-import { LiveBuildError } from '$lib/server/live-builds/errors';
-import { liveBuildErrorResponse } from '$lib/server/live-builds/request';
-import { isValidLiveBuildSlug, rotateLiveBuildEditLink } from '$lib/server/live-builds/service';
+import { requireLiveBuildActor } from '#lib/server/live-builds/auth.js';
+import { LiveBuildError } from '#lib/server/live-builds/errors.js';
+import { liveBuildErrorResponse } from '#lib/server/live-builds/request.js';
+import { isValidLiveBuildSlug, rotateLiveBuildEditLink } from '#lib/server/live-builds/service.js';
 
 export const prerender = false;
 
@@ -13,8 +12,8 @@ export const POST: RequestHandler = async ({ request, params, url }) => {
 		if (!isValidLiveBuildSlug(params.slug)) {
 			throw new LiveBuildError(404, 'not_found', 'Live build not found.');
 		}
-		const actorId = requireLiveBuildActor(request);
-		return json(await rotateLiveBuildEditLink(params.slug, actorId, url.origin), {
+		const actor = await requireLiveBuildActor(request);
+		return Response.json(await rotateLiveBuildEditLink(params.slug, actor, url.origin), {
 			headers: { 'cache-control': 'no-store' }
 		});
 	} catch (error) {

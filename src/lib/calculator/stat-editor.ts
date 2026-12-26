@@ -1,5 +1,5 @@
-import { PERCENTLESS_STATS, STAT_LABELS, type StatKey } from './model.js';
-import type { WorkbenchPanelId } from './workbench-impact.js';
+import { PERCENTLESS_STATS, STAT_LABELS, type StatKey } from './model.ts';
+import type { WorkbenchPanelId } from './workbench-impact.ts';
 
 export type StatField = { panelId: WorkbenchPanelId; key: StatKey; index: 0 | 1 };
 

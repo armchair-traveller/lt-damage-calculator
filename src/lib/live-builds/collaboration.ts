@@ -3,7 +3,7 @@ import {
 	STAT_KEYS,
 	STAT_LABELS,
 	type StatKey
-} from '$lib/calculator/model.js';
+} from '#lib/calculator/model.js';
 
 export const COLLABORATION_HEARTBEAT_MS = 20_000;
 export const COLLABORATION_STALE_AFTER_MS = 45_000;

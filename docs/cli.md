@@ -2,7 +2,7 @@
 
 In Codex, use [`$stats`](../.agents/skills/stats/SKILL.md) with a screenshot of a passive, buff, gear roll, or other stat bonus. You can also ask in plain language, like “My passive goes from 20 to 70 CDMG. Is that better than gaining 5% ATK?” The agent compares the changes against your saved build.
 
-The CLI accepts structured data and works offline with Node 24, without a dev server or API key. Run the examples from the repository root.
+The CLI accepts structured data and works offline with Node 26, without a dev server or API key. Run the examples from the repository root.
 
 ```sh
 ./lt help
@@ -133,4 +133,4 @@ To migrate an older library, copy `$XDG_DATA_HOME/lt-damage-calculator/builds.js
 
 A forcibly stopped write can leave `builds.json.lock`. Remove the lock only after confirming that no CLI writer is running.
 
-The CLI imports the same model, formulas, buffs, targets and snapshot code as the site. It warns when the saved formula revision differs. Saved factors stay unchanged until the class is reapplied. To verify after an update, run `node --import ./cli/register.mjs --test cli/*.test.ts` and, with development dependencies installed, `./node_modules/.bin/tsc -p cli`.
+The CLI imports the same model, formulas, buffs, targets and snapshot code as the site. It warns when the saved formula revision differs. Saved factors stay unchanged until the class is reapplied. To verify after an update, run `node --test cli/*.test.ts` and, with development dependencies installed, `./node_modules/.bin/tsc -p cli`.

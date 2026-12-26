@@ -1,26 +1,35 @@
-import { defineConfig } from 'vitest/config';
-import tailwindcss from '@tailwindcss/vite';
+import adapter from '@sveltejs/adapter-vercel';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { jazzSvelteKit } from 'jazz-tools/dev/sveltekit';
+import tailwindcss from '@tailwindcss/vite';
+import { defineConfig } from 'vitest/config';
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
 	plugins: [
-		...(mode === 'test' ? [] : [jazzSvelteKit({ inspector: process.env.JAZZ_INSPECTOR === 'true' })]),
 		tailwindcss(),
-		sveltekit()
+		sveltekit({
+			adapter: adapter(),
+			compilerOptions: {
+				runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
+			}
+		})
 	],
-	test: {
-		expect: { requireAssertions: true },
-		projects: [
-			{
-				extends: './vite.config.ts',
-				test: {
-					name: 'server',
-					environment: 'node',
-					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
+	// Cache the UI primitives independently of changes to the calculator page.
+	environments: {
+		client: {
+			build: {
+				rolldownOptions: {
+					output: {
+						codeSplitting: {
+							groups: [{ name: 'bits-ui', test: /node_modules\/bits-ui\// }]
+						}
+					}
 				}
 			}
-		]
+		}
+	},
+	test: {
+		expect: { requireAssertions: true },
+		include: ['src/**/*.{test,spec}.{js,ts}'],
+		exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 	}
-}));
+});

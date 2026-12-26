@@ -1,38 +1,44 @@
-import { createJazzContext, type Db, type JazzContext } from 'jazz-tools/backend';
+import {
+	acceptDeviceAccounts,
+	createJazz,
+	type BackendClientSession,
+	type Db,
+	type Jazz,
+	type PublicSession
+} from 'jazz-tools/backend';
 
-import { jazzEnvironment, JAZZ_TIER, JAZZ_USER_BRANCH } from '$lib/jazz-runtime-config';
-import { permissions } from '$lib/permissions';
-import { app } from '$lib/schema';
+import { JAZZ_BASE_PATH } from '#lib/jazz-runtime-config.js';
+import { app } from '#lib/jazz.generated.js';
+import permissions from '#lib/jazz.permissions.json' with { type: 'json' };
 
-import { getJazzLiveBuildConfig } from './config';
+import { getLiveBuildConfig } from './config.js';
 
-let context: JazzContext | undefined;
+let jazz: Jazz | undefined;
+let client: Promise<BackendClientSession> | undefined;
 
-export function getLiveBuildJazzContext(): JazzContext {
-	if (context) return context;
-	const config = getJazzLiveBuildConfig();
-	context = createJazzContext({
-		appId: config.appId,
+export function getLiveBuildJazzContext(): Jazz {
+	return (jazz ??= createJazz({
 		app,
 		permissions,
-		driver: { type: 'memory' },
-		serverUrl: config.serverUrl,
-		backendSecret: config.backendSecret,
-		allowLocalFirstAuth: true,
-		env: jazzEnvironment(process.env.NODE_ENV === 'production'),
-		userBranch: JAZZ_USER_BRANCH,
-		tier: JAZZ_TIER
-	});
-	return context;
+		...getLiveBuildConfig(),
+		basePath: JAZZ_BASE_PATH,
+		authenticate: acceptDeviceAccounts
+	}));
 }
 
-export function getLiveBuildDb(actorId?: string): Db {
-	const jazz = getLiveBuildJazzContext();
-	return actorId ? jazz.withAttribution(actorId) : jazz.asBackend();
+export async function getLiveBuildDb(actor?: PublicSession): Promise<Db> {
+	// Share the trusted client, never a device's scoped database, across requests.
+	client ??= getLiveBuildJazzContext().createClient().catch((error) => {
+		client = undefined;
+		throw error;
+	});
+	const backend = await client;
+	return actor ? backend.withAttribution(actor) : backend.db;
 }
 
 export async function shutdownLiveBuildJazzContext(): Promise<void> {
-	const active = context;
-	context = undefined;
-	if (active) await active.shutdown();
+	const active = jazz;
+	jazz = undefined;
+	client = undefined;
+	await active?.close();
 }

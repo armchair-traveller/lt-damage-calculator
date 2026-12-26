@@ -1,21 +1,27 @@
 <script lang="ts">
-	import { QuerySubscription } from 'jazz-tools/svelte';
-	import { app } from '$lib/schema.js';
+	import { QuerySubscriptionOne } from 'jazz-tools/svelte';
+	import type { Snippet } from 'svelte';
+	import { app } from '#lib/jazz.generated.js';
 
 	let {
 		slug,
+		children,
 		onRevision,
 		onUnavailable,
 		onError
 	}: {
 		slug: string;
+		children: Snippet<[buildId: string, generation: number]>;
 		onRevision: (revision: number, editGenerationChanged?: boolean) => void;
 		onUnavailable?: () => void;
 		onError?: (error: Error) => void;
 	} = $props();
 
-	const builds = new QuerySubscription(() =>
-		slug ? app.liveBuilds.where({ publicSlug: slug }).limit(1) : undefined
+	// Only the API needs the compressed snapshot. Presence shares this metadata subscription.
+	const builds = new QuerySubscriptionOne(() =>
+		app.liveBuilds
+			.where({ publicSlug: slug })
+			.select('publicSlug', 'editGeneration', 'revision', 'expiresAt', 'pinned')
 	);
 	let lastRevision = -1;
 	let lastEditGeneration = -1;
@@ -58,8 +64,8 @@
 			reportedUnavailable = false;
 			lastError = null;
 		}
-		const build = builds.current?.[0];
-		const expiryTime = build?.expiresAt && !build.pinned ? new Date(build.expiresAt).getTime() : null;
+		const build = builds.current;
+		const expiryTime = build?.expiresAt && !build.pinned ? build.expiresAt.getTime() : null;
 		if (expiryTime !== null && Number.isFinite(expiryTime) && expiryTime <= Date.now()) {
 			reportUnavailable();
 		} else if (build) {
@@ -73,7 +79,7 @@
 				onRevision(build.revision, editGenerationChanged);
 			}
 		}
-		if (!build && !builds.loading && builds.current && !reportedUnavailable) {
+		if (build === null && !builds.isLoading) {
 			reportUnavailable();
 		}
 		if (builds.error && builds.error !== lastError) {
@@ -83,3 +89,7 @@
 		return clearExpiryTimer;
 	});
 </script>
+
+{#if builds.current?.publicSlug === slug}
+	{@render children(builds.current.id, builds.current.editGeneration)}
+{/if}

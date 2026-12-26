@@ -1,6 +1,4 @@
-import type { CalculatorState } from '$lib/calculator/model';
-
-export const LIVE_BUILD_IDENTITY_AUDIENCE = 'lt-damage-calculator:live-build-api:v1';
+import type { CalculatorState } from '#lib/calculator/model.js';
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };

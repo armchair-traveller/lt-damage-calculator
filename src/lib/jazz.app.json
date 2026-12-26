@@ -1,0 +1,60 @@
+{
+  "$schema": "https://jazz.tools/schemas/jazz.app.v1.json",
+  "$generated": {
+    "by": "jazz-tools generate from schema.ts — edit the TypeScript, not this file",
+    "sha256": "3404166c0bc66ffd37aa5ae6bd6adbc196aae62e7b9f2b8312cdebf1f1607bce"
+  },
+  "tables": {
+    "liveBuildEditCapabilities": {
+      "columns": {
+        "build_id": "uuid",
+        "generation": "int",
+        "secretHash": "string",
+        "revoked": "boolean"
+      },
+      "relations": { "build": { "rel": "liveBuilds", "column": "build_id" } },
+      "indexes": ["build_id", "generation", "revoked"]
+    },
+    "liveBuildEditors": {
+      "columns": {
+        "build_id": "uuid",
+        "user_id": "string",
+        "generation": "int",
+        "revoked": "boolean",
+        "redeemedAt": "timestamp"
+      },
+      "relations": { "build": { "rel": "liveBuilds", "column": "build_id" } },
+      "indexes": ["build_id", "user_id", "generation", "revoked"]
+    },
+    "liveBuildPresence": {
+      "columns": {
+        "build_id": "uuid",
+        "generation": "int",
+        "user_id": "string",
+        "session_id": "string",
+        "mode": { "enum": ["view", "edit"] },
+        "target": "string?",
+        "visible": "boolean",
+        "lastSeenAt": "timestamp"
+      },
+      "relations": { "build": { "rel": "liveBuilds", "column": "build_id" } },
+      "indexes": ["build_id", "generation", "user_id", "session_id", "lastSeenAt"]
+    },
+    "liveBuilds": {
+      "columns": {
+        "publicSlug": "string",
+        "title": "string",
+        "creator_id": "string",
+        "envelope": "bytes",
+        "stateVersion": "int",
+        "formulaRevision": "string",
+        "revision": "int",
+        "editGeneration": "int",
+        "pinned": "boolean",
+        "lastEditedAt": "timestamp",
+        "expiresAt": "timestamp?"
+      },
+      "indexes": ["publicSlug", "creator_id", "expiresAt", "pinned"]
+    }
+  }
+}

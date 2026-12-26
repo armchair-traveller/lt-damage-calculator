@@ -1,5 +1,4 @@
 import type { Db } from 'jazz-tools';
-import { LIVE_BUILD_IDENTITY_AUDIENCE } from './contracts.js';
 import type {
 	CreateLiveBuildRequest,
 	CreateLiveBuildResponse,
@@ -32,11 +31,10 @@ export class LiveBuildApiError extends Error {
 	}
 }
 
-function identityProof(db: Db): string {
-	const proof = db.getLocalFirstIdentityProof({
-		ttlSeconds: 60,
-		audience: LIVE_BUILD_IDENTITY_AUDIENCE
-	});
+type LiveBuildIdentity = Pick<Db, 'getDeviceAccountProof'>;
+
+function identityProof(db: LiveBuildIdentity): string {
+	const proof = db.getDeviceAccountProof();
 	if (!proof) throw new Error('This device does not have a writable sharing identity.');
 	return proof;
 }
@@ -44,7 +42,7 @@ function identityProof(db: Db): string {
 async function apiRequest<T>(
 	path: string,
 	options: RequestInit = {},
-	db?: Db
+	db?: LiveBuildIdentity
 ): Promise<T> {
 	const headers = new Headers(options.headers);
 	if (options.body !== undefined) headers.set('content-type', 'application/json');
@@ -70,16 +68,16 @@ async function apiRequest<T>(
 	throw new LiveBuildApiError(response.status, body);
 }
 
-export function fetchLiveBuild(slug: string, db?: Db): Promise<LiveBuildResponse> {
+export function fetchLiveBuild(slug: string, db?: LiveBuildIdentity): Promise<LiveBuildResponse> {
 	return apiRequest(`/api/live-builds/${encodeURIComponent(slug)}`, {}, db);
 }
 
-export function listLiveBuilds(db: Db): Promise<ListLiveBuildsResponse> {
+export function listLiveBuilds(db: LiveBuildIdentity): Promise<ListLiveBuildsResponse> {
 	return apiRequest('/api/live-builds', {}, db);
 }
 
 export function createLiveBuild(
-	db: Db,
+	db: LiveBuildIdentity,
 	request: CreateLiveBuildRequest
 ): Promise<CreateLiveBuildResponse> {
 	return apiRequest('/api/live-builds', {
@@ -89,7 +87,7 @@ export function createLiveBuild(
 }
 
 export function redeemLiveBuildEdit(
-	db: Db,
+	db: LiveBuildIdentity,
 	slug: string,
 	editSecret: string
 ): Promise<RedeemLiveBuildEditResponse> {
@@ -100,7 +98,7 @@ export function redeemLiveBuildEdit(
 }
 
 export function patchLiveBuild(
-	db: Db,
+	db: LiveBuildIdentity,
 	slug: string,
 	request: PatchLiveBuildRequest
 ): Promise<LiveBuildResponse> {
@@ -111,7 +109,7 @@ export function patchLiveBuild(
 }
 
 export function setLiveBuildPinned(
-	db: Db,
+	db: LiveBuildIdentity,
 	slug: string,
 	pinned: boolean
 ): Promise<LiveBuildResponse> {
@@ -122,7 +120,7 @@ export function setLiveBuildPinned(
 }
 
 export function rotateLiveBuildEditLink(
-	db: Db,
+	db: LiveBuildIdentity,
 	slug: string
 ): Promise<RotateLiveBuildEditLinkResponse> {
 	return apiRequest(`/api/live-builds/${encodeURIComponent(slug)}/rotate-edit-link`, {
@@ -131,7 +129,7 @@ export function rotateLiveBuildEditLink(
 	}, db);
 }
 
-export function stopLiveBuild(db: Db, slug: string): Promise<void> {
+export function stopLiveBuild(db: LiveBuildIdentity, slug: string): Promise<void> {
 	return apiRequest(`/api/live-builds/${encodeURIComponent(slug)}`, {
 		method: 'DELETE'
 	}, db);

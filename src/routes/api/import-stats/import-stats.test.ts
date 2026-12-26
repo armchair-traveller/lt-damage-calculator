@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { _handleImportRequest } from './+server.js';
-import type { ScreenshotExtraction } from '$lib/calculator/importer.js';
+import type { ScreenshotExtraction } from '#lib/calculator/importer.js';
 
 const extraction: ScreenshotExtraction = {
 	confidence: 0.88,

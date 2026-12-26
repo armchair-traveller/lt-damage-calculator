@@ -1,95 +1,76 @@
 # Live sharing operations
 
-Live sharing is accountless. A browser keeps a local-first Jazz identity and proves possession to
-the HTTP API with a 60-second bearer proof. Public build payloads are readable by link; edit
-capabilities and redeemed editor grants are private, and clients cannot mutate any Jazz table
-containing durable build or capability data directly. The sole client-writable table contains
-best-effort collaborator presence for an already valid live-build generation.
+The calculator uses Jazz device accounts. The SDK stores the device key in the browser and
+renews the app-scoped bearer proof, which lasts up to one hour. On the first connection after
+the alpha upgrade, the calculator imports the existing key and clears the old entry only after
+a successful restore. Existing 24-word recovery phrases still work.
 
-Device drafts remain in the calculator's own local library. The browser Jazz client is intentionally
-memory-backed: its persisted auth secret supplies the stable device identity, while live queries
-stream from the sync server without maintaining a second durable copy of each build in the browser.
+Browsers use the Jazz thin client through `/api/jazz` on the calculator’s own origin. Device
+drafts stay in the calculator’s local library. Jazz streams query results without storing
+another local copy of the shared build. The HTTP API verifies the device proof for protected
+operations. Clients can write only their own presence rows for a current build generation.
 
-## Configuration
+## Development and schema changes
 
-Preview and Production must use separate Jazz Cloud apps. Give each environment its own
-`PUBLIC_JAZZ_APP_ID` and matching `JAZZ_BACKEND_SECRET`; do not point a preview deployment at the
-production app or reuse its backend secret. `PUBLIC_JAZZ_SERVER_URL` may be the same Jazz Cloud v2
-endpoint. The app id and server URL are browser-visible, while the backend secret is server-only.
-The runtime uses an in-memory backend context connected upstream to Jazz Cloud v2, so it does not
-write serverless filesystem state.
+`npm run dev` opens a persistent SQLite database under `.jazz/` on the first Jazz request.
+Tests start isolated, in-memory cores. Neither needs deployment credentials.
 
-Configure the Vercel environments as follows:
+Edit tables and permissions together in `src/lib/schema.ts`. Run `npm run jazz:generate`
+and review `jazz.app.json`, `jazz.permissions.json` and `jazz.generated.ts` in `src/lib`.
+Commit these alongside any schema migration and snapshot. CI checks for stale files with
+`npm run jazz:validate`. Use `npx jazz-tools migrations create --schema-dir src/lib --name <name>`
+for structural changes. The archived alpha migration and snapshots in `src/lib/migrations/legacy/`
+document the original presence rollout. The beta schema keeps the existing tables, column
+names and UUID references.
 
-| Vercel environment | Jazz app | Runtime secrets |
-| --- | --- | --- |
-| Preview | A preview-only app id and backend secret | `JAZZ_BACKEND_SECRET`; leave `CRON_SECRET` and `JAZZ_ADMIN_SECRET` unset |
-| Production | A production-only app id and backend secret | `JAZZ_BACKEND_SECRET` and a production-only `CRON_SECRET`; leave `JAZZ_ADMIN_SECRET` unset |
+## Deployment configuration
 
-`JAZZ_ADMIN_SECRET` is a schema-release credential, not an application runtime credential. Keep it
-only on a trusted release workstation or in a protected GitHub environment. Publish schema and
-permissions to the matching Jazz app before new application code serves production users:
+This project uses an existing [Jazz Cloud v2 app](https://jazz.tools/docs/setup/deployment/jazz-cloud).
+The SvelteKit backend now authenticates to its core and publishes the generated schema and
+permissions on startup. A Vercel Preview with no app ID provides local drafts and snapshots only.
+If live sharing is enabled in Preview, give it a separate app and credentials.
 
-```sh
-npm run jazz:validate
-npx --no-install jazz-tools deploy "$PUBLIC_JAZZ_APP_ID" \
-  --schema-dir src/lib \
-  --migrations-dir src/lib/migrations \
-  --server-url "$PUBLIC_JAZZ_SERVER_URL" \
-  --admin-secret "$JAZZ_ADMIN_SECRET"
-```
+Before promoting the first beta build, configure these Vercel settings. The Production build
+checks the required live-sharing values. Only `PUBLIC_JAZZ_APP_ID` goes into the browser bundle.
 
-Keep reviewed migration files and schema snapshots in `src/lib/migrations`. The SvelteKit Jazz dev
-runtime discovers that location automatically; CLI migration commands should pass
-`--migrations-dir src/lib/migrations` explicitly.
+| Setting | Purpose |
+| --- | --- |
+| `PUBLIC_JAZZ_APP_ID` | Keep the existing app ID so the SDK can identify returning devices. Rebuild after changing it. |
+| `JAZZ_SERVER_URL` | Server-only core URL. Move the old `PUBLIC_JAZZ_SERVER_URL` value here, typically `https://v2.sync.jazz.tools/`. |
+| `JAZZ_ADMIN_SECRET` | Store the matching app’s admin credential as a sensitive server variable. The beta SDK requires it at runtime. The previous `JAZZ_BACKEND_SECRET` cannot authorize the beta backend. |
+| `JAZZ_PUBLIC_URLS` | Optional comma-separated absolute browser endpoints to restrict accepted URLs behind a proxy. Include `/api/jazz` on each URL. |
+| `CRON_SECRET` | Keep the production-only credential for the daily cleanup. |
 
-`npm run dev` uses the official Jazz SvelteKit development plugin, which starts a local persistent
-Jazz server and publishes schema changes automatically.
+Keep the old settings available to the previous deployment through the rollback window, then
+remove them. Never give preview code the production secret. Keep schema changes compatible with
+the active deployment while a release is in progress.
 
-### Production releases
+## Production releases
 
-Vercel's GitHub integration automatically builds every push to the `master` production branch.
-In the Vercel project's Deployment Checks settings, require the GitHub Actions job
-**Production Jazz release** and keep automatic production domain assignment enabled. This check
-must pass for the same commit before Vercel promotes its build to the production domains. Keep
-the check configured when changing the workflow; removing it would allow a build to go live before
-its Jazz schema is ready.
+Vercel builds pushes to `master`. Require **Production Jazz release** as a Vercel Deployment
+Check for the same commit before automatic production domain assignment. The serialized job in
+`.github/workflows/production-release.yml` runs only on `master`, checks the generated bindings,
+type-checks the app and CLI, and runs the tests.
 
-The required job runs through `.github/workflows/production-release.yml` on every `master` push,
-including workflow-only changes. Create a GitHub environment named `Production`, restrict it to
-the `master` branch, and add these secrets to that protected environment:
+Keep these secrets in the protected GitHub `Production` environment, restricted to `master`.
+They must match the Production Vercel app.
 
 - `JAZZ_PRODUCTION_APP_ID`
 - `JAZZ_PRODUCTION_SERVER_URL`
 - `JAZZ_PRODUCTION_ADMIN_SECRET`
 
-The workflow refuses to run from another branch or with an empty required secret. It validates
-and tests the selected commit, publishes its Jazz schema and permissions, and verifies the server's
-permission head. Releases are serialized so two jobs cannot publish Jazz changes at once. Vercel
-builds in parallel using its own environment settings; compilation does not require the new Jazz
-schema. GitHub does not build or deploy a Vercel artifact, and no Vercel API token is required.
+The release job passes the secrets only to `scripts/publish-jazz.ts`. It uses the same generated
+bundle and `createJazz` as the runtime, waits for the core to accept the bundle and closes the
+connection. Publication is idempotent. To retry, rerun the failed job for that commit or dispatch
+**Production release** from `master`. A change to a Vercel environment variable requires a fresh
+deployment.
 
-The current production app remains live while the check and Vercel build run. Jazz schema and
-permission changes must therefore remain compatible with that app, including if a later build
-fails. For incompatible changes, use separate releases to introduce the compatible schema, move
-the app to it, and then remove old behavior.
-
-To retry a failed Jazz release, rerun the failed **Production release** workflow for its original
-commit. `workflow_dispatch` on `master` is also available to publish and verify the current branch
-head. Vercel promotes a waiting deployment automatically once its required check passes. If the
-Vercel build itself failed, retry that deployment in Vercel after fixing the cause. Optional GitHub
-environment reviewer approval pauses the required job and therefore pauses production promotion.
-
-Preview schema changes must likewise be published to the preview Jazz app from a trusted release
-context before the corresponding preview is used. Never expose an admin secret to pull-request code
-or configure it in Vercel.
-
-### Optional hardening as usage grows
+## Optional hardening as usage grows
 
 - Vercel's automatic DDoS mitigation, request-size limits, and the application's quotas are a
   reasonable starting point for a small trusted beta. If links are published broadly or traffic
   grows, add platform or WAF limits to anonymous create, edit-link redemption, and write routes.
-  Local-first identities are free to mint, so per-identity quotas are a UX guardrail rather than a
+  Device accounts are free to create, so per-identity quotas are a UX guardrail rather than a
   complete public abuse boundary.
 - Alert on unexpected live-build API failures, missing daily cleanup completion logs, cleanup runs
   where `failed` is non-zero, and a growing expired-row backlog. Track backlog size or the age of the
@@ -102,7 +83,7 @@ or configure it in Vercel.
 - The API rejects an expired build immediately, and subscribed app clients stop following it at its
   `expiresAt` timestamp. The daily job is storage cleanup, not the clock that enforces the app UX.
 - Pinning makes it permanent until the creator unpins or stops it.
-- Each local-first identity may have 20 active builds and 5 pinned builds.
+- Each device account may have 20 active builds and 5 pinned builds.
 - Each edit-link generation may be redeemed by at most 32 distinct editor identities; replacing
   the edit link removes the prior generation's active grants and starts a fresh editor set.
 - Vercel calls `/api/internal/cleanup-live-builds` daily with `CRON_SECRET`. Each invocation drains
@@ -134,12 +115,12 @@ link revokes all prior grants.
 All content mutations go through the API. It validates proof, quotas, expiry, revision and JSON
 Pointer leaf changes, then recomputes the frozen calculator summary before storing the compressed
 envelope. Same-field divergence returns HTTP 409 with the current build; unrelated leaf changes can
-merge. The service uses a Jazz batch and a per-instance lock, but Jazz v2 alpha does not expose a
-distributed compare-and-swap primitive, so two simultaneous writes routed to different serverless
-instances can still race. Clients must treat the returned revision and subsequent subscription as
-authoritative.
+merge. Jazz serializable transactions keep each mutation together with its permission, revision
+and quota checks. The service retries explicit transaction conflicts up to three times. It never
+replays a write after an ambiguous network failure. Clients should follow the returned revision
+and subsequent subscription updates.
 
-Presence rows are public, non-authoritative UI hints. Jazz permissions allow a local-first identity
+Presence rows are public, non-authoritative UI hints. Jazz permissions allow a device account
 to insert or update only a row attributed to itself for a current live-build generation, and to
 delete only its own row. A custom client can misreport its own activity, but presence is never used
 to grant edit access, keep a build alive, or resolve content conflicts.

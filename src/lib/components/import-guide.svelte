@@ -5,7 +5,7 @@
 </script>
 
 <!-- Schematic only. The two panels should fit in a single crop. -->
-<span class="crop" class:dragging aria-hidden="true">
+<span class={['crop', { dragging }]} aria-hidden="true">
 	<span class="frame"></span>
 	<span class="panel">
 		<strong>Detailed Stats</strong>

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LiveBuildError } from './errors';
-import { liveBuildErrorResponse, readJsonBody } from './request';
+import { LiveBuildError } from './errors.js';
+import { liveBuildErrorResponse, readJsonBody } from './request.js';
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -78,7 +78,7 @@ describe('liveBuildErrorResponse', () => {
 	it('logs unexpected errors with secrets redacted', () => {
 		const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 		const error = new Error(
-			'Authorization: Bearer bearer-value, JAZZ_BACKEND_SECRET=backend-value CRON_SECRET=cron-value'
+			'Authorization: Bearer bearer-value, JAZZ_ADMIN_SECRET=admin-value CRON_SECRET=cron-value'
 		);
 
 		const response = liveBuildErrorResponse(error, 'cleanup-live-builds');
@@ -89,7 +89,7 @@ describe('liveBuildErrorResponse', () => {
 		expect(logged).toContain('cleanup-live-builds');
 		expect(logged).toContain('[REDACTED]');
 		expect(logged).not.toContain('bearer-value');
-		expect(logged).not.toContain('backend-value');
+		expect(logged).not.toContain('admin-value');
 		expect(logged).not.toContain('cron-value');
 	});
 

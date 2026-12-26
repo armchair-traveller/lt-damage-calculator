@@ -1,6 +1,6 @@
 import { schema as s } from 'jazz-tools';
 
-const schema = {
+export const schema = s.defineSchema({
 	liveBuilds: s
 		.table({
 			publicSlug: s.string(),
@@ -17,40 +17,75 @@ const schema = {
 		})
 		.indexOnly(['publicSlug', 'creator_id', 'expiresAt', 'pinned']),
 	liveBuildEditCapabilities: s
-		.table({
-			build_id: s.ref('liveBuilds'),
-			generation: s.int(),
-			secretHash: s.string(),
-			revoked: s.boolean()
-		})
+		.table(
+			{
+				build_id: s.uuid(),
+				generation: s.int(),
+				secretHash: s.string(),
+				revoked: s.boolean()
+			},
+			{ build: s.rel('liveBuilds', 'build_id') }
+		)
 		.indexOnly(['build_id', 'generation', 'revoked']),
 	liveBuildEditors: s
-		.table({
-			build_id: s.ref('liveBuilds'),
-			user_id: s.string(),
-			generation: s.int(),
-			revoked: s.boolean(),
-			redeemedAt: s.timestamp()
-		})
+		.table(
+			{
+				build_id: s.uuid(),
+				user_id: s.string(),
+				generation: s.int(),
+				revoked: s.boolean(),
+				redeemedAt: s.timestamp()
+			},
+			{ build: s.rel('liveBuilds', 'build_id') }
+		)
 		.indexOnly(['build_id', 'user_id', 'generation', 'revoked']),
 	liveBuildPresence: s
-		.table({
-			build_id: s.ref('liveBuilds'),
-			generation: s.int(),
-			user_id: s.string(),
-			session_id: s.string(),
-			mode: s.enum('view', 'edit'),
-			target: s.string().optional(),
-			visible: s.boolean(),
-			lastSeenAt: s.timestamp()
-		})
+		.table(
+			{
+				build_id: s.uuid(),
+				generation: s.int(),
+				user_id: s.string(),
+				session_id: s.string(),
+				mode: s.enum('view', 'edit'),
+				target: s.string().optional(),
+				visible: s.boolean(),
+				lastSeenAt: s.timestamp()
+			},
+			{ build: s.rel('liveBuilds', 'build_id') }
+		)
 		.indexOnly(['build_id', 'generation', 'user_id', 'session_id', 'lastSeenAt'])
-};
+});
 
-export type AppSchema = s.Schema<typeof schema>;
-export const app: s.App<AppSchema> = s.defineApp(schema);
+const { definePermissions, exists, session, allOf } = schema;
 
-export type LiveBuildRow = s.RowOf<typeof app.liveBuilds>;
-export type LiveBuildCapabilityRow = s.RowOf<typeof app.liveBuildEditCapabilities>;
-export type LiveBuildEditorRow = s.RowOf<typeof app.liveBuildEditors>;
-export type LiveBuildPresenceRow = s.RowOf<typeof app.liveBuildPresence>;
+// The device subject is stable across the account migration and matches existing user_id values.
+const ownsPresence = { $createdBy: session.user, user_id: session.identity.subject };
+const ownsCurrentPresence = (buildId: s.Uuid, generation: s.Value<'int'>) =>
+	allOf(ownsPresence, exists.liveBuilds({ id: buildId, editGeneration: generation }));
+
+// Public payloads are unlisted. Capabilities, editor grants and all durable mutations
+// stay behind the API, which checks quotas, expiry and edit-link rotation.
+export const permissions = definePermissions({
+	liveBuilds: {
+		read: true,
+		readHistory: false,
+		insert: false,
+		update: false,
+		delete: false
+	},
+	liveBuildEditCapabilities: { read: false, insert: false, update: false, delete: false },
+	liveBuildEditors: { read: false, insert: false, update: false, delete: false },
+	liveBuildPresence: {
+		read: true,
+		readHistory: false,
+		insert: (row) => ownsCurrentPresence(row.build_id, row.generation),
+		updateIf: (row) => ownsCurrentPresence(row.build_id, row.generation),
+		updateTo: (row, old) =>
+			allOf(ownsCurrentPresence(row.build_id, row.generation), {
+				build_id: old.build_id,
+				generation: old.generation,
+				session_id: old.session_id
+			}),
+		delete: ownsPresence
+	}
+});

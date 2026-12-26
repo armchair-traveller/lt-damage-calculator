@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
-	import type { calculateDashboard } from '$lib/calculator/model.js';
-	import * as Table from '$lib/components/ui/table/index.js';
+	import type { calculateDashboard } from '#lib/calculator/model.js';
+	import * as Table from '#lib/components/ui/table/index.js';
 
 	let { values }: { values: ReturnType<typeof calculateDashboard>['combatPower'] } = $props();
 	const formatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });

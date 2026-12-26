@@ -1,6 +1,8 @@
 <script lang="ts">
-	import { Command as CommandPrimitive, useId } from "bits-ui";
-	import { cn } from "$lib/utils.js";
+	import { Command as CommandPrimitive } from "bits-ui";
+	import { cn } from "#lib/utils.js";
+
+	const groupId = $props.id();
 
 	let {
 		ref = $bindable(null),
@@ -18,7 +20,7 @@
 	bind:ref
 	data-slot="command-group"
 	class={cn("text-foreground **:[[cmdk-group-heading]]:text-muted-foreground overflow-hidden p-1.5 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:py-2 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium", className)}
-	value={value ?? heading ?? `----${useId()}`}
+	value={value ?? heading ?? groupId}
 	{...restProps}
 >
 	{#if heading}

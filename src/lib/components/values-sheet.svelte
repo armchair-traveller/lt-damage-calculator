@@ -6,7 +6,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import PercentIcon from '@lucide/svelte/icons/percent';
 	import CrosshairIcon from '@lucide/svelte/icons/crosshair';
-	import { calculateEquivalenceTables, STAT_KEYS, type CalculatorState, type StatKey } from '$lib/calculator/model.js';
+	import { calculateEquivalenceTables, STAT_KEYS, type CalculatorState, type StatKey } from '#lib/calculator/model.js';
 	import { Button } from './ui/button/index.js';
 	import { Input } from './ui/input/index.js';
 	import * as Sheet from './ui/sheet/index.js';
@@ -72,8 +72,8 @@
 				<BuffMode bind:buffed />
 			</div>
 			{#each modes as mode (mode.id)}
-				{@const isDamage = mode.id === 'damage'}
-				{@const id = isDamage ? 'sheet-eq-percent' : 'sheet-eq-critical'}
+				{const isDamage = $derived(mode.id === 'damage')}
+				{const id = $derived(isDamage ? 'sheet-eq-percent' : 'sheet-eq-critical')}
 				<Tabs.Content value={mode.id} class="flex min-h-0 flex-col">
 					<div class="goal">
 						<div>
@@ -90,7 +90,7 @@
 						</div>
 						<div class="stepper">
 							<Button variant="ghost" size="icon" aria-label={`Decrease ${mode.input.toLowerCase()} by ${mode.step}`} onclick={() => stepBy(-mode.step)}><MinusIcon /></Button>
-							<div class="quantity" class:percent={isDamage}
+							<div class={['quantity', { percent: isDamage }]}
 								style:--digits={String(goals[mode.id] ?? '').length}>
 								<Input {id} step="any" type="number" inputmode="decimal" bind:value={goals[mode.id]}
 									onfocus={(event) => event.currentTarget.select()}
@@ -116,12 +116,12 @@
 									<tr>
 										<th scope="row">{statLabels[key]}</th>
 										{#each rows[key] as text, index (index)}
-											{@const cell = key + index}
-											{@const value = Number(text.replace('%', ''))}
-											{@const label = statLabels[key] + (index ? ' percent' : ' flat')}
+											{const cell = $derived(key + index)}
+											{const value = $derived(Number(text.replace('%', '')))}
+											{const label = $derived(statLabels[key] + (index ? ' percent' : ' flat'))}
 											<td>
 												{#if valid && Number.isFinite(value)}
-													<button class:copied={copied === cell} title={`Copy ${text}`}
+													<button class={{ copied: copied === cell }} title={`Copy ${text}`}
 														aria-label={`Copy ${label}, ${text}`} onclick={() => copyValue(cell, label, text)}>
 														{#if copied === cell}<CheckIcon />{/if}
 														{formatter.format(value)}{index ? '%' : ''}

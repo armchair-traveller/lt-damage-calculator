@@ -1,6 +1,6 @@
-import type { JsonValue, LiveBuildPatchChange } from '$lib/live-builds/contracts';
+import type { JsonValue, LiveBuildPatchChange } from '#lib/live-builds/contracts.js';
 
-import { badRequest } from './errors';
+import { badRequest } from './errors.js';
 
 export const MAX_LIVE_BUILD_PATCH_CHANGES = 256;
 const MAX_POINTER_LENGTH = 512;

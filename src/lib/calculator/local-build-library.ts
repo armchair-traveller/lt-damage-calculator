@@ -4,7 +4,7 @@ import {
 	normalizeState,
 	parseStoredState,
 	type CalculatorState
-} from './model.js';
+} from './model.ts';
 
 export const LOCAL_BUILD_LIBRARY_KEY = 'ltdc:library:v1';
 export const LOCAL_BUILD_LIBRARY_VERSION = 1 as const;

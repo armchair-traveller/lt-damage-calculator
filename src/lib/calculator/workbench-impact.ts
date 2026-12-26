@@ -1,5 +1,5 @@
-import { classifyDisplayedComparison } from './comparison.js';
-import { formatPointDelta, type ComparisonSide } from './comparison-view.js';
+import { classifyDisplayedComparison } from './comparison.ts';
+import { formatPointDelta, type ComparisonSide } from './comparison-view.ts';
 import {
 	calculateDashboard,
 	clearUiStats,
@@ -8,7 +8,7 @@ import {
 	type CalculatorState,
 	type StatKey,
 	type UiStats
-} from './model.js';
+} from './model.ts';
 
 export const INPUT_EPSILON = 0.0000000001;
 const MIN_DELTA_SCALE = 0.0001;

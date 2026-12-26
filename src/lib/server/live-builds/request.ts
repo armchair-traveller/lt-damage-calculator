@@ -1,8 +1,6 @@
-import { json } from '@sveltejs/kit';
+import type { LiveBuildApiErrorResponse } from '#lib/live-builds/contracts.js';
 
-import type { LiveBuildApiErrorResponse } from '$lib/live-builds/contracts';
-
-import { LiveBuildError } from './errors';
+import { LiveBuildError } from './errors.js';
 
 const MAX_REQUEST_BYTES = 256 * 1024;
 const MAX_LOG_MESSAGE_LENGTH = 2_000;
@@ -108,7 +106,7 @@ export function liveBuildErrorResponse(error: unknown, operation: string): Respo
 				? { conflictingPaths: error.details.conflictingPaths }
 				: {})
 		};
-		return json(body, {
+		return Response.json(body, {
 			status: error.status,
 			headers: { 'cache-control': 'no-store' }
 		});
@@ -119,7 +117,7 @@ export function liveBuildErrorResponse(error: unknown, operation: string): Respo
 		error: unexpectedErrorForLog(error)
 	});
 
-	return json(
+	return Response.json(
 		{
 			error: {
 				code: 'service_unavailable',

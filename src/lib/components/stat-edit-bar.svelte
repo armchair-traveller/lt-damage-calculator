@@ -1,8 +1,8 @@
 <script lang="ts">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
-	import type { StatField } from '$lib/calculator/stat-editor.js';
-	import { Button } from '$lib/components/ui/button/index.js';
+	import type { StatField } from '#lib/calculator/stat-editor.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import ChangeGem from './change-gem.svelte';
 
 	let { field, label, previousId, nextId, onMove, onSign, onDone }: {

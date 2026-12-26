@@ -5,10 +5,10 @@ import {
 	normalizeState,
 	type CalculatorState,
 	type TargetKey
-} from './model.js';
-import type { JsonValue, SnapshotEnvelopeV1 } from '../live-builds/contracts.js';
+} from './model.ts';
+import type { JsonValue, SnapshotEnvelopeV1 } from '../live-builds/contracts.ts';
 
-export type { SnapshotEnvelopeV1 } from '../live-builds/contracts.js';
+export type { SnapshotEnvelopeV1 } from '../live-builds/contracts.ts';
 
 export const SNAPSHOT_ENVELOPE_VERSION = 1 as const;
 export const SNAPSHOT_CALCULATOR_VERSION = 3 as const;

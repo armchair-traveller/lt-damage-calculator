@@ -1,11 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
+import { CRON_SECRET } from '$app/env/private';
 
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
-import { LiveBuildError } from '$lib/server/live-builds/errors';
-import { liveBuildErrorResponse } from '$lib/server/live-builds/request';
-import { cleanupExpiredLiveBuilds } from '$lib/server/live-builds/service';
+import { LiveBuildError } from '#lib/server/live-builds/errors.js';
+import { liveBuildErrorResponse } from '#lib/server/live-builds/request.js';
+import { cleanupExpiredLiveBuilds } from '#lib/server/live-builds/service.js';
 
 export const prerender = false;
 
@@ -16,7 +16,7 @@ function secureEqual(left: string, right: string): boolean {
 }
 
 function authorizeCron(request: Request): void {
-	const secret = process.env.CRON_SECRET?.trim();
+	const secret = CRON_SECRET;
 	const authorization = request.headers.get('authorization') ?? '';
 	if (!secret || !secureEqual(authorization, `Bearer ${secret}`)) {
 		throw new LiveBuildError(401, 'unauthorized', 'Unauthorized.');
@@ -40,7 +40,7 @@ export const GET: RequestHandler = async ({ request }) => {
 		} else {
 			console.info('[live-builds] Cleanup completed.', counts);
 		}
-		return json(result, {
+		return Response.json(result, {
 			headers: { 'cache-control': 'no-store' }
 		});
 	} catch (error) {

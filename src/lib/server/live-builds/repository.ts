@@ -1,33 +1,22 @@
+import type { PublicSession, TransactionScope } from 'jazz-tools';
+
 import {
 	app,
-	type LiveBuildCapabilityRow,
-	type LiveBuildEditorRow,
-	type LiveBuildPresenceRow,
-	type LiveBuildRow
-} from '$lib/schema';
+	type LiveBuild,
+	type LiveBuildEditCapability,
+	type LiveBuildEditor,
+	type LiveBuildInsert,
+	type LiveBuildPresence
+} from '#lib/jazz.generated.js';
 
-import { getLiveBuildDb } from './jazz-context';
+import { getLiveBuildDb } from './jazz-context.js';
 
-const READ_OPTIONS = { tier: 'global' as const };
-const WRITE_OPTIONS = { tier: 'global' as const };
-
-export type InsertLiveBuild = {
-	publicSlug: string;
-	title: string;
-	creator_id: string;
-	envelope: Uint8Array;
-	stateVersion: number;
-	formulaRevision: string;
-	revision: number;
-	editGeneration: number;
-	pinned: boolean;
-	lastEditedAt: Date;
-	expiresAt: Date | null;
-};
+const READ_OPTIONS = { tier: 'remote' as const };
+type Transaction = TransactionScope<'serializable'>;
 
 export type LiveBuildUpdate = Partial<
 	Pick<
-		InsertLiveBuild,
+		LiveBuildInsert,
 		| 'title'
 		| 'envelope'
 		| 'stateVersion'
@@ -41,34 +30,32 @@ export type LiveBuildUpdate = Partial<
 >;
 
 export class JazzLiveBuildRepository {
-	constructor(private readonly actorId?: string) {}
+	constructor(private readonly db: Pick<Transaction, 'one' | 'all'>) {}
 
-	private db() {
-		return getLiveBuildDb(this.actorId);
+	static async open(actor?: PublicSession) {
+		return new JazzLiveBuildRepository(await getLiveBuildDb(actor));
 	}
 
-	async findBuildBySlug(publicSlug: string): Promise<LiveBuildRow | null> {
-		return this.db().one(app.liveBuilds.where({ publicSlug }).limit(1), READ_OPTIONS);
+	async findBuildBySlug(publicSlug: string): Promise<LiveBuild | null> {
+		return this.db.one(app.liveBuilds.where({ publicSlug }), READ_OPTIONS);
 	}
 
-	async listBuildsByCreator(creatorId: string): Promise<LiveBuildRow[]> {
-		return this.db().all(app.liveBuilds.where({ creator_id: creatorId }), READ_OPTIONS);
+	async listBuildsByCreator(creatorId: string): Promise<LiveBuild[]> {
+		return this.db.all(app.liveBuilds.where({ creator_id: creatorId }), READ_OPTIONS);
 	}
 
 	async findCapability(
 		buildId: string,
 		generation: number
-	): Promise<LiveBuildCapabilityRow | null> {
-		return this.db().one(
-			app.liveBuildEditCapabilities
-				.where({ build_id: buildId, generation, revoked: false })
-				.limit(1),
+	): Promise<LiveBuildEditCapability | null> {
+		return this.db.one(
+			app.liveBuildEditCapabilities.where({ build_id: buildId, generation, revoked: false }),
 			READ_OPTIONS
 		);
 	}
 
-	async listCapabilities(buildId: string): Promise<LiveBuildCapabilityRow[]> {
-		return this.db().all(
+	async listCapabilities(buildId: string): Promise<LiveBuildEditCapability[]> {
+		return this.db.all(
 			app.liveBuildEditCapabilities.where({ build_id: buildId }),
 			READ_OPTIONS
 		);
@@ -78,49 +65,37 @@ export class JazzLiveBuildRepository {
 		buildId: string,
 		userId: string,
 		generation: number
-	): Promise<LiveBuildEditorRow | null> {
-		return this.db().one(
-			app.liveBuildEditors
-				.where({ build_id: buildId, user_id: userId, generation, revoked: false })
-				.limit(1),
+	): Promise<LiveBuildEditor | null> {
+		return this.db.one(
+			app.liveBuildEditors.where({ build_id: buildId, user_id: userId, generation, revoked: false }),
 			READ_OPTIONS
 		);
 	}
 
-	async listEditors(buildId: string): Promise<LiveBuildEditorRow[]> {
-		return this.db().all(app.liveBuildEditors.where({ build_id: buildId }), READ_OPTIONS);
+	async listEditors(buildId: string): Promise<LiveBuildEditor[]> {
+		return this.db.all(app.liveBuildEditors.where({ build_id: buildId }), READ_OPTIONS);
 	}
 
 	async listActiveEditorsForGeneration(
 		buildId: string,
 		generation: number
-	): Promise<LiveBuildEditorRow[]> {
-		return this.db().all(
+	): Promise<LiveBuildEditor[]> {
+		return this.db.all(
 			app.liveBuildEditors.where({ build_id: buildId, generation, revoked: false }),
 			READ_OPTIONS
 		);
 	}
 
-	async listPresence(buildId: string): Promise<LiveBuildPresenceRow[]> {
-		return this.db().all(app.liveBuildPresence.where({ build_id: buildId }), READ_OPTIONS);
-	}
-
-	async listPresenceForGeneration(
-		buildId: string,
-		generation: number
-	): Promise<LiveBuildPresenceRow[]> {
-		return this.db().all(
-			app.liveBuildPresence.where({ build_id: buildId, generation }),
-			READ_OPTIONS
-		);
+	async listPresence(buildId: string): Promise<LiveBuildPresence[]> {
+		return this.db.all(app.liveBuildPresence.where({ build_id: buildId }), READ_OPTIONS);
 	}
 
 	async findStalePresence(
 		staleBefore: Date,
 		limit: number,
 		offset = 0
-	): Promise<LiveBuildPresenceRow[]> {
-		return this.db().all(
+	): Promise<LiveBuildPresence[]> {
+		return this.db.all(
 			app.liveBuildPresence
 				.where({ $updatedAt: { lt: staleBefore } })
 				.orderBy('$updatedAt', 'asc')
@@ -131,101 +106,8 @@ export class JazzLiveBuildRepository {
 		);
 	}
 
-	async deletePresence(presenceId: string): Promise<void> {
-		await this.db().delete(app.liveBuildPresence, presenceId).wait(WRITE_OPTIONS);
-	}
-
-	async createBuild(input: InsertLiveBuild, secretHash: string): Promise<LiveBuildRow> {
-		const result = this.db().batch((batch) => {
-			const build = batch.insert(app.liveBuilds, input);
-			batch.insert(app.liveBuildEditCapabilities, {
-				build_id: build.id,
-				generation: input.editGeneration,
-				secretHash,
-				revoked: false
-			});
-			return build;
-		});
-		return result.wait(WRITE_OPTIONS);
-	}
-
-	async grantEditor(
-		buildId: string,
-		userId: string,
-		generation: number,
-		redeemedAt: Date
-	): Promise<void> {
-		const existing = await this.db().one(
-			app.liveBuildEditors.where({ build_id: buildId, user_id: userId, generation }).limit(1),
-			READ_OPTIONS
-		);
-		if (existing) {
-			await this.db()
-				.update(app.liveBuildEditors, existing.id, { revoked: false, redeemedAt })
-				.wait(WRITE_OPTIONS);
-			return;
-		}
-		await this.db()
-			.insert(app.liveBuildEditors, {
-				build_id: buildId,
-				user_id: userId,
-				generation,
-				revoked: false,
-				redeemedAt
-			})
-			.wait(WRITE_OPTIONS);
-	}
-
-	async updateBuild(buildId: string, update: LiveBuildUpdate): Promise<void> {
-		await this.db().update(app.liveBuilds, buildId, update).wait(WRITE_OPTIONS);
-	}
-
-	async rotateEditCapability(
-		build: LiveBuildRow,
-		generation: number,
-		secretHash: string
-	): Promise<void> {
-		const [capabilities, editors, presenceRows] = await Promise.all([
-			this.listCapabilities(build.id),
-			this.listEditors(build.id),
-			this.listPresence(build.id)
-		]);
-		const result = this.db().batch((batch) => {
-			for (const presence of presenceRows) batch.delete(app.liveBuildPresence, presence.id);
-			for (const editor of editors) batch.delete(app.liveBuildEditors, editor.id);
-			for (const capability of capabilities) {
-				batch.delete(app.liveBuildEditCapabilities, capability.id);
-			}
-			batch.insert(app.liveBuildEditCapabilities, {
-				build_id: build.id,
-				generation,
-				secretHash,
-				revoked: false
-			});
-			batch.update(app.liveBuilds, build.id, { editGeneration: generation });
-		});
-		await result.wait(WRITE_OPTIONS);
-	}
-
-	async deleteBuildAndChildren(build: LiveBuildRow): Promise<void> {
-		const [capabilities, editors, presenceRows] = await Promise.all([
-			this.listCapabilities(build.id),
-			this.listEditors(build.id),
-			this.listPresence(build.id)
-		]);
-		const result = this.db().batch((batch) => {
-			for (const presence of presenceRows) batch.delete(app.liveBuildPresence, presence.id);
-			for (const editor of editors) batch.delete(app.liveBuildEditors, editor.id);
-			for (const capability of capabilities) {
-				batch.delete(app.liveBuildEditCapabilities, capability.id);
-			}
-			batch.delete(app.liveBuilds, build.id);
-		});
-		await result.wait(WRITE_OPTIONS);
-	}
-
-	async findExpiredBuilds(now: Date, limit: number, offset = 0): Promise<LiveBuildRow[]> {
-		return this.db().all(
+	async findExpiredBuilds(now: Date, limit: number, offset = 0): Promise<LiveBuild[]> {
+		return this.db.all(
 			app.liveBuilds
 				.where({ pinned: false, expiresAt: { lte: now } })
 				.orderBy('expiresAt', 'asc')
@@ -234,5 +116,116 @@ export class JazzLiveBuildRepository {
 				.offset(offset),
 			READ_OPTIONS
 		);
+	}
+}
+
+// Only a serializable transaction can mutate the shared tables. All reads used to
+// authorize an edit or check a quota must run on that same transaction.
+export class LiveBuildTransaction extends JazzLiveBuildRepository {
+	constructor(private readonly tx: Transaction) {
+		super(tx);
+	}
+
+	createBuild(input: LiveBuildInsert, secretHash: string): LiveBuild {
+		const build = this.tx.insert(app.liveBuilds, input);
+		this.tx.insert(app.liveBuildEditCapabilities, {
+			build_id: build.id,
+			generation: input.editGeneration,
+			secretHash,
+			revoked: false
+		});
+		return build;
+	}
+
+	async grantEditor(
+		buildId: string,
+		userId: string,
+		generation: number,
+		redeemedAt: Date
+	): Promise<void> {
+		const existing = await this.tx.one(
+			app.liveBuildEditors.where({ build_id: buildId, user_id: userId, generation }),
+			READ_OPTIONS
+		);
+		if (existing) {
+			this.tx.update(app.liveBuildEditors, existing.id, { revoked: false, redeemedAt });
+			return;
+		}
+		this.tx.insert(app.liveBuildEditors, {
+			build_id: buildId,
+			user_id: userId,
+			generation,
+			revoked: false,
+			redeemedAt
+		});
+	}
+
+	updateBuild(buildId: string, update: LiveBuildUpdate): void {
+		this.tx.update(app.liveBuilds, buildId, update);
+	}
+
+	private async deleteChildren(buildId: string): Promise<void> {
+		const [capabilities, editors, presenceRows] = await Promise.all([
+			this.listCapabilities(buildId),
+			this.listEditors(buildId),
+			this.listPresence(buildId)
+		]);
+		for (const presence of presenceRows) this.tx.delete(app.liveBuildPresence, presence.id);
+		for (const editor of editors) this.tx.delete(app.liveBuildEditors, editor.id);
+		for (const capability of capabilities) {
+			this.tx.delete(app.liveBuildEditCapabilities, capability.id);
+		}
+	}
+
+	async rotateEditCapability(
+		build: LiveBuild,
+		generation: number,
+		secretHash: string
+	): Promise<void> {
+		await this.deleteChildren(build.id);
+		this.tx.insert(app.liveBuildEditCapabilities, {
+			build_id: build.id,
+			generation,
+			secretHash,
+			revoked: false
+		});
+		this.updateBuild(build.id, { editGeneration: generation });
+	}
+
+	async deleteBuildAndChildren(build: LiveBuild): Promise<void> {
+		await this.deleteChildren(build.id);
+		this.tx.delete(app.liveBuilds, build.id);
+	}
+
+	async deleteStalePresence(presenceId: string, staleBefore: Date): Promise<boolean> {
+		const stale = await this.tx.one(
+			app.liveBuildPresence.where({ id: presenceId, $updatedAt: { lt: staleBefore } }),
+			READ_OPTIONS
+		);
+		if (!stale) return false;
+		this.tx.delete(app.liveBuildPresence, presenceId);
+		return true;
+	}
+}
+
+export async function withLiveBuildTransaction<T>(
+	actor: PublicSession | undefined,
+	callback: (repository: LiveBuildTransaction) => Promise<T>
+): Promise<T> {
+	const db = await getLiveBuildDb(actor);
+	for (let attempt = 0; ; attempt++) {
+		try {
+			const result = await db.serializableTransaction((tx) => callback(new LiveBuildTransaction(tx)));
+			return await result.wait();
+		} catch (error) {
+			// Retry only a definite rejection. A transport failure can mean the commit succeeded.
+			if (
+				attempt >= 3 ||
+				!(error instanceof Error && 'code' in error) ||
+				(error.code !== 'serialization_conflict' && error.code !== 'transaction_conflict')
+			) {
+				throw error;
+			}
+		}
 	}
 }

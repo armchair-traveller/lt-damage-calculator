@@ -1,3 +1,5 @@
+import type { PublicSession } from 'jazz-tools/backend';
+
 import type {
 	CreateLiveBuildRequest,
 	CreateLiveBuildResponse,
@@ -7,16 +9,15 @@ import type {
 	LiveBuildResource,
 	PatchLiveBuildRequest,
 	RedeemLiveBuildEditResponse,
-	RotateLiveBuildEditLinkResponse,
-	SnapshotEnvelopeV1
-} from '$lib/live-builds/contracts';
-import type { LiveBuildRow } from '$lib/schema';
+	RotateLiveBuildEditLinkResponse
+} from '#lib/live-builds/contracts.js';
+import type { LiveBuild } from '#lib/jazz.generated.js';
 
-import { createEditSecret, createPublicSlug, editSecretMatches, hashEditSecret } from './crypto';
-import { decodeStoredEnvelope, encodeStoredEnvelope, normalizeLiveBuildTitle, normalizeSnapshotEnvelope } from './envelope';
-import { LiveBuildError, badRequest } from './errors';
-import { applyLiveBuildChanges, parsePatchChanges } from './json-patch';
-import { JazzLiveBuildRepository } from './repository';
+import { createEditSecret, createPublicSlug, editSecretMatches, hashEditSecret } from './crypto.js';
+import { decodeStoredEnvelope, encodeStoredEnvelope, normalizeLiveBuildTitle, normalizeSnapshotEnvelope } from './envelope.js';
+import { LiveBuildError, badRequest } from './errors.js';
+import { applyLiveBuildChanges, parsePatchChanges } from './json-patch.js';
+import { JazzLiveBuildRepository, withLiveBuildTransaction } from './repository.js';
 
 export const LIVE_BUILD_TTL_DAYS = 30;
 export const MAX_ACTIVE_LIVE_BUILDS = 20;
@@ -42,8 +43,6 @@ export type CleanupExpiredLiveBuildsResult = {
 
 type LiveBuildRole = LiveBuildResource['role'];
 
-const locks = new Map<string, Promise<void>>();
-
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -52,29 +51,13 @@ function expirationFrom(now: Date): Date {
 	return new Date(now.getTime() + LIVE_BUILD_TTL_DAYS * 24 * 60 * 60 * 1000);
 }
 
-function isExpired(build: LiveBuildRow, now = new Date()): boolean {
+function isExpired(build: LiveBuild, now = new Date()): boolean {
 	return !build.pinned && build.expiresAt !== null && build.expiresAt.getTime() <= now.getTime();
 }
 
-function assertAvailable(build: LiveBuildRow, now = new Date()): void {
+function assertAvailable(build: LiveBuild, now = new Date()): void {
 	if (isExpired(build, now)) {
 		throw new LiveBuildError(410, 'expired', 'This live build has expired. Fork it from a local copy if one is available.');
-	}
-}
-
-async function withBuildLock<T>(slug: string, callback: () => Promise<T>): Promise<T> {
-	const previous = locks.get(slug) ?? Promise.resolve();
-	let release = () => {};
-	const current = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	locks.set(slug, current);
-	await previous;
-	try {
-		return await callback();
-	} finally {
-		release();
-		if (locks.get(slug) === current) locks.delete(slug);
 	}
 }
 
@@ -105,11 +88,11 @@ function parsePatchRequest(input: unknown): PatchLiveBuildRequest {
 	};
 }
 
-function buildWithUpdate(build: LiveBuildRow, update: Partial<LiveBuildRow>): LiveBuildRow {
+function buildWithUpdate(build: LiveBuild, update: Partial<LiveBuild>): LiveBuild {
 	return { ...build, ...update };
 }
 
-function resource(build: LiveBuildRow, role: LiveBuildRole): LiveBuildResource {
+function resource(build: LiveBuild, role: LiveBuildRole): LiveBuildResource {
 	return {
 		publicSlug: build.publicSlug,
 		title: build.title,
@@ -134,7 +117,7 @@ async function uniquePublicSlug(repository: JazzLiveBuildRepository): Promise<st
 
 async function roleFor(
 	repository: JazzLiveBuildRepository,
-	build: LiveBuildRow,
+	build: LiveBuild,
 	actorId: string | null
 ): Promise<LiveBuildRole> {
 	if (!actorId) return 'viewer';
@@ -143,7 +126,7 @@ async function roleFor(
 	return editor ? 'editor' : 'viewer';
 }
 
-async function requireBuild(repository: JazzLiveBuildRepository, slug: string): Promise<LiveBuildRow> {
+async function requireBuild(repository: JazzLiveBuildRepository, slug: string): Promise<LiveBuild> {
 	const build = await repository.findBuildBySlug(slug);
 	if (!build) throw new LiveBuildError(404, 'not_found', 'Live build not found.');
 	return build;
@@ -151,7 +134,7 @@ async function requireBuild(repository: JazzLiveBuildRepository, slug: string): 
 
 async function requireEditorRole(
 	repository: JazzLiveBuildRepository,
-	build: LiveBuildRow,
+	build: LiveBuild,
 	actorId: string
 ): Promise<'editor' | 'creator'> {
 	const role = await roleFor(repository, build, actorId);
@@ -161,62 +144,65 @@ async function requireEditorRole(
 	return role;
 }
 
-function requireCreator(build: LiveBuildRow, actorId: string): void {
+function requireCreator(build: LiveBuild, actorId: string): void {
 	if (build.creator_id !== actorId) {
 		throw new LiveBuildError(403, 'forbidden', 'Only the creator can manage this live build.');
 	}
 }
 
 export async function createLiveBuild(
-	actorId: string,
+	actor: PublicSession,
 	input: unknown,
 	origin: string,
 	now = new Date()
 ): Promise<CreateLiveBuildResponse> {
 	const request = parseCreateRequest(input);
-	const repository = new JazzLiveBuildRepository(actorId);
-	const ownedBuilds = await repository.listBuildsByCreator(actorId);
-	const activeBuilds = ownedBuilds.filter((build) => !isExpired(build, now));
-	if (activeBuilds.length >= MAX_ACTIVE_LIVE_BUILDS) {
-		throw new LiveBuildError(
-			429,
-			'quota_exceeded',
-			`This device already has ${MAX_ACTIVE_LIVE_BUILDS} active live builds.`
+	const actorId = actor.identity.subject;
+	return withLiveBuildTransaction(actor, async (repository) => {
+		const ownedBuilds = await repository.listBuildsByCreator(actorId);
+		const activeBuilds = ownedBuilds.filter((build) => !isExpired(build, now));
+		if (activeBuilds.length >= MAX_ACTIVE_LIVE_BUILDS) {
+			throw new LiveBuildError(
+				429,
+				'quota_exceeded',
+				`This device already has ${MAX_ACTIVE_LIVE_BUILDS} active live builds.`
+			);
+		}
+
+		const publicSlug = await uniquePublicSlug(repository);
+		const editSecret = createEditSecret();
+		const envelope = encodeStoredEnvelope(request.snapshot);
+		const build = repository.createBuild(
+			{
+				publicSlug,
+				title: request.title,
+				creator_id: actorId,
+				envelope,
+				stateVersion: request.snapshot.stateVersion,
+				formulaRevision: request.snapshot.formulaRevision,
+				revision: 1,
+				editGeneration: 1,
+				pinned: false,
+				lastEditedAt: now,
+				expiresAt: expirationFrom(now)
+			},
+			hashEditSecret(editSecret)
 		);
-	}
 
-	const publicSlug = await uniquePublicSlug(repository);
-	const editSecret = createEditSecret();
-	const envelope = encodeStoredEnvelope(request.snapshot);
-	const build = await repository.createBuild(
-		{
-			publicSlug,
-			title: request.title,
-			creator_id: actorId,
-			envelope,
-			stateVersion: request.snapshot.stateVersion,
-			formulaRevision: request.snapshot.formulaRevision,
-			revision: 1,
-			editGeneration: 1,
-			pinned: false,
-			lastEditedAt: now,
-			expiresAt: expirationFrom(now)
-		},
-		hashEditSecret(editSecret)
-	);
-
-	return {
-		build: resource(build, 'creator'),
-		links: links(origin, publicSlug, editSecret) as Required<LiveBuildLinks>,
-		editSecret
-	};
+		return {
+			build: resource(build, 'creator'),
+			links: links(origin, publicSlug, editSecret) as Required<LiveBuildLinks>,
+			editSecret
+		};
+	});
 }
 
 export async function listLiveBuilds(
-	actorId: string,
+	actor: PublicSession,
 	now = new Date()
 ): Promise<ListLiveBuildsResponse> {
-	const repository = new JazzLiveBuildRepository(actorId);
+	const actorId = actor.identity.subject;
+	const repository = await JazzLiveBuildRepository.open(actor);
 	const ownedBuilds = await repository.listBuildsByCreator(actorId);
 	const activeOwnedBuilds = ownedBuilds.filter(
 		(build) => build.creator_id === actorId && !isExpired(build, now)
@@ -229,8 +215,9 @@ export async function listLiveBuilds(
 	return { builds: activeOwnedBuilds.map((build) => resource(build, 'creator')) };
 }
 
-export async function getLiveBuild(slug: string, actorId: string | null): Promise<LiveBuildResource> {
-	const repository = new JazzLiveBuildRepository(actorId ?? undefined);
+export async function getLiveBuild(slug: string, actor: PublicSession | null): Promise<LiveBuildResource> {
+	const actorId = actor?.identity.subject ?? null;
+	const repository = await JazzLiveBuildRepository.open(actor ?? undefined);
 	const build = await requireBuild(repository, slug);
 	assertAvailable(build);
 	return resource(build, await roleFor(repository, build, actorId));
@@ -238,15 +225,15 @@ export async function getLiveBuild(slug: string, actorId: string | null): Promis
 
 export async function redeemLiveBuildEdit(
 	slug: string,
-	actorId: string,
+	actor: PublicSession,
 	input: unknown
 ): Promise<RedeemLiveBuildEditResponse> {
 	if (!isRecord(input) || typeof input.editSecret !== 'string') {
 		badRequest('editSecret is required.');
 	}
 	const editSecret = input.editSecret;
-	return withBuildLock(slug, async () => {
-		const repository = new JazzLiveBuildRepository(actorId);
+	return withLiveBuildTransaction(actor, async (repository) => {
+		const actorId = actor.identity.subject;
 		const build = await requireBuild(repository, slug);
 		assertAvailable(build);
 		const capability = await repository.findCapability(build.id, build.editGeneration);
@@ -277,13 +264,13 @@ export async function redeemLiveBuildEdit(
 
 export async function patchLiveBuild(
 	slug: string,
-	actorId: string,
+	actor: PublicSession,
 	input: unknown,
 	now = new Date()
 ): Promise<LiveBuildResource> {
 	const request = parsePatchRequest(input);
-	return withBuildLock(slug, async () => {
-		const repository = new JazzLiveBuildRepository(actorId);
+	return withLiveBuildTransaction(actor, async (repository) => {
+		const actorId = actor.identity.subject;
 		const build = await requireBuild(repository, slug);
 		assertAvailable(build, now);
 		const role = await requireEditorRole(repository, build, actorId);
@@ -311,7 +298,7 @@ export async function patchLiveBuild(
 		const expiresAt = build.pinned ? null : expirationFrom(now);
 		const revision = build.revision + 1;
 		const envelope = encodeStoredEnvelope(nextEnvelope);
-		await repository.updateBuild(build.id, {
+		repository.updateBuild(build.id, {
 			title: nextEnvelope.title,
 			envelope,
 			stateVersion: nextEnvelope.stateVersion,
@@ -338,14 +325,14 @@ export async function patchLiveBuild(
 
 export async function pinLiveBuild(
 	slug: string,
-	actorId: string,
+	actor: PublicSession,
 	input: unknown,
 	now = new Date()
 ): Promise<LiveBuildResource> {
 	if (!isRecord(input) || typeof input.pinned !== 'boolean') badRequest('pinned must be a boolean.');
 	const pinned = input.pinned;
-	return withBuildLock(slug, async () => {
-		const repository = new JazzLiveBuildRepository(actorId);
+	return withLiveBuildTransaction(actor, async (repository) => {
+		const actorId = actor.identity.subject;
 		const build = await requireBuild(repository, slug);
 		assertAvailable(build, now);
 		requireCreator(build, actorId);
@@ -364,19 +351,19 @@ export async function pinLiveBuild(
 		}
 
 		const expiresAt = pinned ? null : expirationFrom(build.lastEditedAt);
-		await repository.updateBuild(build.id, { pinned, expiresAt });
+		repository.updateBuild(build.id, { pinned, expiresAt });
 		return resource(buildWithUpdate(build, { pinned, expiresAt }), 'creator');
 	});
 }
 
 export async function rotateLiveBuildEditLink(
 	slug: string,
-	actorId: string,
+	actor: PublicSession,
 	origin: string,
 	now = new Date()
 ): Promise<RotateLiveBuildEditLinkResponse> {
-	return withBuildLock(slug, async () => {
-		const repository = new JazzLiveBuildRepository(actorId);
+	return withLiveBuildTransaction(actor, async (repository) => {
+		const actorId = actor.identity.subject;
 		const build = await requireBuild(repository, slug);
 		assertAvailable(build, now);
 		requireCreator(build, actorId);
@@ -392,9 +379,9 @@ export async function rotateLiveBuildEditLink(
 	});
 }
 
-export async function deleteLiveBuild(slug: string, actorId: string): Promise<void> {
-	await withBuildLock(slug, async () => {
-		const repository = new JazzLiveBuildRepository(actorId);
+export async function deleteLiveBuild(slug: string, actor: PublicSession): Promise<void> {
+	await withLiveBuildTransaction(actor, async (repository) => {
+		const actorId = actor.identity.subject;
 		const build = await requireBuild(repository, slug);
 		requireCreator(build, actorId);
 		await repository.deleteBuildAndChildren(build);
@@ -406,7 +393,7 @@ export async function cleanupExpiredLiveBuilds(
 	limit = CLEANUP_BATCH_SIZE,
 	options: CleanupExpiredLiveBuildsOptions = {}
 ): Promise<CleanupExpiredLiveBuildsResult> {
-	const repository = new JazzLiveBuildRepository();
+	const repository = await JazzLiveBuildRepository.open();
 	const requestedBatchSize = Number.isFinite(limit) ? Math.trunc(limit) : CLEANUP_BATCH_SIZE;
 	const batchSize = Math.min(Math.max(requestedBatchSize, 1), CLEANUP_BATCH_SIZE);
 	const requestedBudget = options.runtimeBudgetMs ?? CLEANUP_RUNTIME_BUDGET_MS;
@@ -436,10 +423,10 @@ export async function cleanupExpiredLiveBuilds(
 			}
 			examined += 1;
 			try {
-				const wasDeleted = await withBuildLock(candidate.publicSlug, async () => {
-					const current = await repository.findBuildBySlug(candidate.publicSlug);
+				const wasDeleted = await withLiveBuildTransaction(undefined, async (tx) => {
+					const current = await tx.findBuildBySlug(candidate.publicSlug);
 					if (!current || !isExpired(current, now)) return false;
-					await repository.deleteBuildAndChildren(current);
+					await tx.deleteBuildAndChildren(current);
 					return true;
 				});
 				if (wasDeleted) deleted += 1;
@@ -472,8 +459,10 @@ export async function cleanupExpiredLiveBuilds(
 			}
 			presenceExamined += 1;
 			try {
-				await repository.deletePresence(candidate.id);
-				presenceDeleted += 1;
+				const wasDeleted = await withLiveBuildTransaction(undefined, (tx) =>
+					tx.deleteStalePresence(candidate.id, staleBefore)
+				);
+				if (wasDeleted) presenceDeleted += 1;
 			} catch {
 				failedPresenceIds.add(candidate.id);
 				presenceFailed += 1;

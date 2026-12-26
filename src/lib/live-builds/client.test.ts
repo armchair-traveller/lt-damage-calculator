@@ -1,8 +1,7 @@
-import type { Db } from 'jazz-tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildLiveBuildChanges, listLiveBuilds } from './client.js';
-import { LIVE_BUILD_IDENTITY_AUDIENCE, type SnapshotEnvelopeV1 } from './contracts.js';
-import { createDefaultState } from '$lib/calculator/model.js';
+import type { SnapshotEnvelopeV1 } from './contracts.js';
+import { createDefaultState } from '#lib/calculator/model.js';
 
 function envelope(): SnapshotEnvelopeV1 {
 	return {
@@ -21,7 +20,7 @@ afterEach(() => {
 
 describe('listLiveBuilds', () => {
 	it('authenticates an owned-build list request with the current Jazz identity', async () => {
-		const getLocalFirstIdentityProof = vi.fn(() => 'identity-proof');
+		const getDeviceAccountProof = vi.fn(() => 'identity-proof');
 		const fetchMock = vi.fn(async (_input: RequestInfo | URL, _options?: RequestInit) =>
 			new Response(JSON.stringify({ builds: [] }), {
 				status: 200,
@@ -31,17 +30,24 @@ describe('listLiveBuilds', () => {
 		vi.stubGlobal('fetch', fetchMock);
 
 		await expect(
-			listLiveBuilds({ getLocalFirstIdentityProof } as unknown as Db)
+			listLiveBuilds({ getDeviceAccountProof })
 		).resolves.toEqual({ builds: [] });
-		expect(getLocalFirstIdentityProof).toHaveBeenCalledWith({
-			ttlSeconds: 60,
-			audience: LIVE_BUILD_IDENTITY_AUDIENCE
-		});
+		expect(getDeviceAccountProof).toHaveBeenCalledExactlyOnceWith();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		const [path, options] = fetchMock.mock.calls[0]!;
 		expect(path).toBe('/api/live-builds');
 		expect(options?.method).toBeUndefined();
 		expect(new Headers(options?.headers).get('authorization')).toBe('Bearer identity-proof');
+	});
+
+	it('never sends a request if the device account cannot prove its identity', async () => {
+		const fetchMock = vi.fn();
+		vi.stubGlobal('fetch', fetchMock);
+
+		await expect(listLiveBuilds({ getDeviceAccountProof: () => null })).rejects.toThrow(
+			'This device does not have a writable sharing identity.'
+		);
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
 

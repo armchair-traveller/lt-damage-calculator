@@ -7,7 +7,7 @@ import { catalog, nameOf, record } from './context.ts';
 import { backup, importBuild } from './portable.ts';
 import { addBuild, getBuild, undo, update, withStore, type Store } from './storage.ts';
 
-const help = `LaTale damage calculator • Node 24
+const help = `LaTale damage calculator • Node 26
   ./lt import 'SNAPSHOT_URL' [--name Main]       or ./lt import - [--from NAME] < backup.json
   ./lt create '{"name":"Main","stats":{...}}'   complete displayed stats, see ./lt catalog
   ./lt list | use NAME | copy NEW_NAME | show | catalog

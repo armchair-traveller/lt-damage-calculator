@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { StatKey } from '$lib/calculator/model.js';
-	import type { ChangeTarget, GearComparisonCandidate } from '$lib/calculator/gear-comparison-import.js';
-	import type { DamageView } from '$lib/calculator/damage-view.js';
+	import type { StatKey } from '#lib/calculator/model.js';
+	import type { ChangeTarget, GearComparisonCandidate } from '#lib/calculator/gear-comparison-import.js';
+	import type { DamageView } from '#lib/calculator/damage-view.js';
 	import * as Sheet from './ui/sheet/index.js';
 	import { Button } from './ui/button/index.js';
 	import PocketHeader from './pocket-header.svelte';
@@ -30,7 +30,7 @@
 				<p>{candidate.item.pieceType}{candidate.item.enchantLevel !== undefined ? ` · Lv. ${candidate.item.enchantLevel}` : ''}</p>
 				<dl>
 					{#each Object.keys(candidate.changes) as key (key)}
-						{@const pair = candidate.changes[key as StatKey]}
+						{const pair = $derived(candidate.changes[key as StatKey])}
 						{#if pair}
 							<div>
 								<dt>{statLabels[key as StatKey]}</dt>

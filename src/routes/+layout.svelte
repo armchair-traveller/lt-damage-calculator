@@ -1,45 +1,44 @@
 <script lang="ts">
-	import { env } from '$env/dynamic/public';
-	import { browser } from '$app/environment';
-	import {
-		BrowserAuthSecretStore,
-		LocalFirstAuth,
-		createJazzClient,
-		type JazzClient
-	} from 'jazz-tools/svelte';
+	import { dev } from '$app/env';
+	import { PUBLIC_JAZZ_APP_ID } from '$app/env/public';
+	import { onDestroy, type Snippet } from 'svelte';
 	import { ModeWatcher } from 'mode-watcher';
+	import {
+		openLiveBuildSession,
+		setJazzAuthContext,
+		type LiveBuildSession
+	} from '#lib/jazz-auth-context.js';
 	import './layout.css';
-	import { setJazzAuthContext } from '$lib/jazz-auth-context.js';
-	import { jazzEnvironment, JAZZ_USER_BRANCH } from '$lib/jazz-runtime-config.js';
 
-	let { children } = $props();
+	let { children }: { children: Snippet } = $props();
 
-	const auth = new LocalFirstAuth();
-	const configured = Boolean(env.PUBLIC_JAZZ_APP_ID && env.PUBLIC_JAZZ_SERVER_URL);
+	const configured = dev || Boolean(PUBLIC_JAZZ_APP_ID);
+	let session = $state.raw<LiveBuildSession | null>(null);
+	let opening: Promise<LiveBuildSession> | undefined;
 
-	const jazzClient: Promise<JazzClient> | null = browser
-		? Promise.resolve()
-				.then(() => BrowserAuthSecretStore.getOrCreateSecret())
-				.then((secret) => createJazzClient({
-					appId: env.PUBLIC_JAZZ_APP_ID || 'lt-damage-calculator-local',
-					serverUrl: env.PUBLIC_JAZZ_SERVER_URL || undefined,
-					driver: { type: 'memory' },
-					env: jazzEnvironment(import.meta.env.PROD),
-					userBranch: JAZZ_USER_BRANCH,
-					secret
-				}))
-		: null;
-
-	function getClient(): Promise<JazzClient> {
-		if (jazzClient) return jazzClient;
-		return Promise.reject(new Error('The live-sharing runtime is only available in the browser.'));
+	async function getSession() {
+		if (!configured) throw new Error('Live sharing is not configured for this deployment.');
+		if (session) return session;
+		opening ??= openLiveBuildSession(window.localStorage, dev ? undefined : PUBLIC_JAZZ_APP_ID);
+		try {
+			session = await opening;
+			return session;
+		} finally {
+			opening = undefined;
+		}
 	}
 
 	setJazzAuthContext({
-		auth,
-		client: jazzClient,
 		configured,
-		getClient
+		get session() {
+			return session;
+		},
+		getSession
+	});
+
+	onDestroy(() => {
+		if (session) void session.close();
+		else void opening?.then((started) => started.close(), () => {});
 	});
 </script>
 

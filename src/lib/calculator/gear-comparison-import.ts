@@ -6,8 +6,8 @@ import {
 	type NumericPair,
 	type StatKey,
 	type UiStats
-} from './model.js';
-import { panelHasEnteredValues, panelHasMeaningfulChanges } from './workbench-impact.js';
+} from './model.ts';
+import { panelHasEnteredValues, panelHasMeaningfulChanges } from './workbench-impact.ts';
 
 export const LT_GEAR_FRAGMENT_PARAM = 'ltgear';
 export const LT_GEAR_COMPARISON_KIND = 'lt-gear-comparison';

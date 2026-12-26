@@ -5,12 +5,12 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import CrownIcon from '@lucide/svelte/icons/crown';
 	import InfoIcon from '@lucide/svelte/icons/info';
-	import { formatDisplayIncrease } from '$lib/calculator/comparison-view.js';
-	import { compactDamage, exactDamage, type DamageView } from '$lib/calculator/damage-view.js';
-	import type { ClassArt } from '$lib/calculator/class-art.js';
-	import type { calculateDashboard } from '$lib/calculator/model.js';
-	import * as Sheet from '$lib/components/ui/sheet/index.js';
-	import * as Popover from '$lib/components/ui/popover/index.js';
+	import { formatDisplayIncrease } from '#lib/calculator/comparison-view.js';
+	import { compactDamage, exactDamage, type DamageView } from '#lib/calculator/damage-view.js';
+	import type { ClassArt } from '#lib/calculator/class-art.js';
+	import type { calculateDashboard } from '#lib/calculator/model.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import * as Popover from '#lib/components/ui/popover/index.js';
 	import PocketHeader from './pocket-header.svelte';
 	import BuffMode from './buff-mode.svelte';
 	import ClassPortrait from './class-portrait.svelte';
@@ -64,7 +64,7 @@
 				{/if}
 				<b>{bar.value}</b>
 			</div>
-			<div class="track" class:negative={bar.negative}>
+			<div class={['track', { negative: bar.negative }]}>
 				<div class="fill" style:width={`${bar.width}%`}></div>
 			</div>
 		</div>
@@ -108,7 +108,7 @@
 					<tr>
 						<th scope="row">{metric.label}</th>
 						{#each columns as key (key)}
-							{@const value = view.damage[key][metric.id]}
+							{const value = $derived(view.damage[key][metric.id])}
 							<td title={exactDamage(value)}>{compactDamage(value)}</td>
 						{/each}
 					</tr>
@@ -168,7 +168,7 @@
 			<span class="headline" aria-live="polite" aria-atomic="true">
 				<strong>{view.label}</strong>
 				{#key view.value}
-					<span class="amount" class:long={view.value.length > 7}>{view.value.slice(0,-1)}<span>{view.value.slice(-1)}</span></span>
+					<span class={['amount', { long: view.value.length > 7 }]}>{view.value.slice(0,-1)}<span>{view.value.slice(-1)}</span></span>
 				{/key}
 			</span>
 		</button>

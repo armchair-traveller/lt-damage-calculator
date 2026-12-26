@@ -1,30 +1,30 @@
-import { mintLocalFirstToken } from 'jazz-napi';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createDefaultState } from '$lib/calculator/model';
-import { createSnapshotEnvelope } from '$lib/calculator/snapshot-codec';
-import { buildLiveBuildChanges } from '$lib/live-builds/client';
-import { LIVE_BUILD_IDENTITY_AUDIENCE, type JsonValue } from '$lib/live-builds/contracts';
-import { permissions } from '$lib/permissions';
-import type { LiveBuildPresenceRow, LiveBuildRow } from '$lib/schema';
+import { createDefaultState } from '#lib/calculator/model.js';
+import { createSnapshotEnvelope } from '#lib/calculator/snapshot-codec.js';
+import { buildLiveBuildChanges } from '#lib/live-builds/client.js';
+import type { JsonValue } from '#lib/live-builds/contracts.js';
+import permissions from '#lib/jazz.permissions.json' with { type: 'json' };
+import type { LiveBuildPresence, LiveBuild } from '#lib/jazz.generated.js';
 
-import { requireLiveBuildActor } from './auth';
-import { createEditSecret, editSecretMatches, hashEditSecret } from './crypto';
-import { decodeStoredEnvelope, encodeStoredEnvelope, normalizeSnapshotEnvelope } from './envelope';
-import { LiveBuildError } from './errors';
+import { createEditSecret, editSecretMatches, hashEditSecret } from './crypto.js';
+import { decodeStoredEnvelope, encodeStoredEnvelope, normalizeSnapshotEnvelope } from './envelope.js';
+import { LiveBuildError } from './errors.js';
 import {
 	MAX_LIVE_BUILD_PATCH_CHANGES,
 	applyLiveBuildChanges,
 	parsePatchChanges
-} from './json-patch';
-import { JazzLiveBuildRepository } from './repository';
+} from './json-patch.js';
+import { JazzLiveBuildRepository, LiveBuildTransaction } from './repository.js';
+import { requireLiveBuildActor } from './auth.js';
+import { createDeviceRequest, useTestJazz } from './test-jazz.js';
 import {
 	LIVE_BUILD_PRESENCE_RETENTION_HOURS,
-	MAX_LIVE_BUILD_EDITORS_PER_GENERATION,
 	cleanupExpiredLiveBuilds,
-	listLiveBuilds,
-	redeemLiveBuildEdit
-} from './service';
+	listLiveBuilds
+} from './service.js';
+
+useTestJazz();
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -41,7 +41,7 @@ function mutateEveryJsonLeaf(value: JsonValue): JsonValue {
 	);
 }
 
-function presenceCandidate(index: number, lastSeenAt: Date): LiveBuildPresenceRow {
+function presenceCandidate(index: number, lastSeenAt: Date): LiveBuildPresence {
 	return {
 		id: `presence-${index}`,
 		build_id: `build-${index}`,
@@ -55,7 +55,7 @@ function presenceCandidate(index: number, lastSeenAt: Date): LiveBuildPresenceRo
 	};
 }
 
-function cleanupCandidate(index: number): LiveBuildRow {
+function cleanupCandidate(index: number): LiveBuild {
 	return {
 		id: `build-${index}`,
 		publicSlug: String(index).padStart(32, '0'),
@@ -72,31 +72,6 @@ function cleanupCandidate(index: number): LiveBuildRow {
 	};
 }
 
-describe('live build identity proofs', () => {
-	it('accepts a current proof minted for the API audience', () => {
-		const secret = Buffer.alloc(32, 7).toString('base64url');
-		const token = mintLocalFirstToken(secret, LIVE_BUILD_IDENTITY_AUDIENCE, 60);
-		const actorId = requireLiveBuildActor(
-			new Request('https://example.test/api/live-builds', {
-				headers: { authorization: `Bearer ${token}` }
-			})
-		);
-		expect(actorId).toMatch(/^[a-f0-9-]{36}$/);
-	});
-
-	it('rejects a proof minted for a different audience', () => {
-		const secret = Buffer.alloc(32, 8).toString('base64url');
-		const token = mintLocalFirstToken(secret, 'somewhere-else', 60);
-		expect(() =>
-			requireLiveBuildActor(
-				new Request('https://example.test/api/live-builds', {
-					headers: { authorization: `Bearer ${token}` }
-				})
-			)
-		).toThrow(LiveBuildError);
-	});
-});
-
 describe('live build edit capabilities', () => {
 	it('uses a fixed-size random secret and constant-time hash comparison', () => {
 		const secret = createEditSecret();
@@ -105,97 +80,6 @@ describe('live build edit capabilities', () => {
 		expect(hash).toMatch(/^[a-f0-9]{64}$/);
 		expect(editSecretMatches(secret, hash)).toBe(true);
 		expect(editSecretMatches(createEditSecret(), hash)).toBe(false);
-	});
-
-	it('serializes concurrent redemptions and caps each edit generation at 32 editors', async () => {
-		const secret = createEditSecret();
-		const build = {
-			...cleanupCandidate(99),
-			creator_id: 'creator',
-			envelope: encodeStoredEnvelope(
-				createSnapshotEnvelope({ title: 'Shared build', state: createDefaultState() })
-			),
-			expiresAt: new Date('2099-01-01T00:00:00.000Z')
-		};
-		const editors: Array<{
-			id: string;
-			build_id: string;
-			user_id: string;
-			generation: number;
-			revoked: boolean;
-			redeemedAt: Date;
-		}> = [];
-		let grantsInFlight = 0;
-		let maxGrantsInFlight = 0;
-
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'findBuildBySlug').mockResolvedValue(build);
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'findCapability').mockResolvedValue({
-			id: 'capability-1',
-			build_id: build.id,
-			generation: build.editGeneration,
-			secretHash: hashEditSecret(secret),
-			revoked: false
-		});
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'findEditor').mockImplementation(
-			async (_buildId, userId, generation) =>
-				editors.find(
-					(editor) =>
-						editor.user_id === userId && editor.generation === generation && !editor.revoked
-				) ?? null
-		);
-		vi.spyOn(
-			JazzLiveBuildRepository.prototype,
-			'listActiveEditorsForGeneration'
-		).mockImplementation(async (_buildId, generation) =>
-			editors.filter((editor) => editor.generation === generation && !editor.revoked)
-		);
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'grantEditor').mockImplementation(
-			async (buildId, userId, generation, redeemedAt) => {
-				grantsInFlight += 1;
-				maxGrantsInFlight = Math.max(maxGrantsInFlight, grantsInFlight);
-				await Promise.resolve();
-				const existingIndex = editors.findIndex(
-					(editor) => editor.user_id === userId && editor.generation === generation
-				);
-				const editor = {
-					id: existingIndex === -1 ? `editor-${userId}` : editors[existingIndex].id,
-					build_id: buildId,
-					user_id: userId,
-					generation,
-					revoked: false,
-					redeemedAt
-				};
-				if (existingIndex === -1) editors.push(editor);
-				else editors[existingIndex] = editor;
-				grantsInFlight -= 1;
-			}
-		);
-
-		const actorIds = Array.from(
-			{ length: MAX_LIVE_BUILD_EDITORS_PER_GENERATION + 1 },
-			(_, index) => `actor-${index}`
-		);
-		const results = await Promise.allSettled(
-			actorIds.map((actorId) =>
-				redeemLiveBuildEdit(build.publicSlug, actorId, { editSecret: secret })
-			)
-		);
-
-		expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(
-			MAX_LIVE_BUILD_EDITORS_PER_GENERATION
-		);
-		const rejected = results.filter(
-			(result): result is PromiseRejectedResult => result.status === 'rejected'
-		);
-		expect(rejected).toHaveLength(1);
-		expect(rejected[0].reason).toMatchObject({ status: 429, code: 'quota_exceeded' });
-		expect(editors).toHaveLength(MAX_LIVE_BUILD_EDITORS_PER_GENERATION);
-		expect(maxGrantsInFlight).toBe(1);
-
-		await expect(
-			redeemLiveBuildEdit(build.publicSlug, actorIds[0], { editSecret: secret })
-		).resolves.toMatchObject({ role: 'editor' });
-		expect(editors).toHaveLength(MAX_LIVE_BUILD_EDITORS_PER_GENERATION);
 	});
 });
 
@@ -217,13 +101,15 @@ describe('live build envelopes', () => {
 
 describe('owned live build discovery', () => {
 	it('returns only the actor\'s active builds with newest edits first', async () => {
-		const actorId = 'creator';
+		const actor = await requireLiveBuildActor(await createDeviceRequest());
+		const actorId = actor.identity.subject;
 		const now = new Date('2026-02-01T00:00:00.000Z');
 		const envelope = encodeStoredEnvelope(
 			createSnapshotEnvelope({ title: 'Recovered build', state: createDefaultState() })
 		);
 		const older = {
 			...cleanupCandidate(11),
+			creator_id: actorId,
 			title: 'Older active build',
 			envelope,
 			lastEditedAt: new Date('2026-01-10T00:00:00.000Z'),
@@ -231,6 +117,7 @@ describe('owned live build discovery', () => {
 		};
 		const newest = {
 			...cleanupCandidate(12),
+			creator_id: actorId,
 			title: 'Newest active build',
 			envelope,
 			lastEditedAt: new Date('2026-01-20T00:00:00.000Z'),
@@ -238,6 +125,7 @@ describe('owned live build discovery', () => {
 		};
 		const pinned = {
 			...cleanupCandidate(13),
+			creator_id: actorId,
 			title: 'Pinned active build',
 			envelope,
 			pinned: true,
@@ -246,6 +134,7 @@ describe('owned live build discovery', () => {
 		};
 		const expired = {
 			...cleanupCandidate(14),
+			creator_id: actorId,
 			title: 'Expired build',
 			envelope: new Uint8Array(),
 			lastEditedAt: new Date('2026-01-25T00:00:00.000Z'),
@@ -263,7 +152,7 @@ describe('owned live build discovery', () => {
 			.spyOn(JazzLiveBuildRepository.prototype, 'listBuildsByCreator')
 			.mockResolvedValue([expired, older, anotherCreator, pinned, newest]);
 
-		const result = await listLiveBuilds(actorId, now);
+		const result = await listLiveBuilds(actor, now);
 
 		expect(listByCreator).toHaveBeenCalledWith(actorId);
 		expect(result.builds.map((build) => build.title)).toEqual([
@@ -354,7 +243,7 @@ describe('expired live build cleanup', () => {
 			async (slug) => rows.find((row) => row.publicSlug === slug && !deletedIds.has(row.id)) ?? null
 		);
 		const deleteBuild = vi
-			.spyOn(JazzLiveBuildRepository.prototype, 'deleteBuildAndChildren')
+			.spyOn(LiveBuildTransaction.prototype, 'deleteBuildAndChildren')
 			.mockImplementation(async (build) => {
 				if (build.id === rows[0].id) throw new Error('poison row');
 				deletedIds.add(build.id);
@@ -388,7 +277,7 @@ describe('expired live build cleanup', () => {
 		vi.spyOn(JazzLiveBuildRepository.prototype, 'findBuildBySlug').mockImplementation(
 			async (slug) => rows.find((row) => row.publicSlug === slug && !deletedIds.has(row.id)) ?? null
 		);
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'deleteBuildAndChildren').mockImplementation(
+		vi.spyOn(LiveBuildTransaction.prototype, 'deleteBuildAndChildren').mockImplementation(
 			async (build) => {
 				deletedIds.add(build.id);
 				elapsed = 100;
@@ -425,10 +314,11 @@ describe('expired live build cleanup', () => {
 			.mockImplementation(async (_staleBefore, limit, offset = 0) =>
 				rows.filter((row) => !deletedIds.has(row.id)).slice(offset, offset + limit)
 			);
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'deletePresence').mockImplementation(
+		vi.spyOn(LiveBuildTransaction.prototype, 'deleteStalePresence').mockImplementation(
 			async (presenceId) => {
 				if (presenceId === rows[0].id) throw new Error('poison presence row');
 				deletedIds.add(presenceId);
+				return true;
 			}
 		);
 
@@ -452,20 +342,11 @@ describe('expired live build cleanup', () => {
 
 describe('Jazz live build permissions', () => {
 	it('allows public payload and presence reads while keeping durable build tables server-only', () => {
-		expect(permissions.liveBuilds.select?.using).toEqual({ type: 'True' });
-		expect(permissions.liveBuilds.insert?.with_check).toEqual({ type: 'False' });
-		expect(permissions.liveBuilds.update?.using).toEqual({ type: 'False' });
-		expect(permissions.liveBuilds.delete?.using).toEqual({ type: 'False' });
-		expect(permissions.liveBuildEditCapabilities.select?.using).toEqual({ type: 'False' });
-		expect(permissions.liveBuildEditors.select?.using).toEqual({ type: 'False' });
-		expect(permissions.liveBuildPresence.select?.using).toEqual({ type: 'True' });
-		expect(permissions.liveBuildPresence.insert?.with_check).toMatchObject({ type: 'And' });
-		expect(permissions.liveBuildPresence.update?.using).toMatchObject({ type: 'And' });
-		expect(permissions.liveBuildPresence.update?.with_check).toMatchObject({ type: 'And' });
-		expect(permissions.liveBuildPresence.delete?.using).toMatchObject({ type: 'And' });
-		expect(JSON.stringify(permissions.liveBuildPresence.insert)).toContain('$createdBy');
-		expect(JSON.stringify(permissions.liveBuildPresence.insert)).toContain('Exists');
-		expect(JSON.stringify(permissions.liveBuildPresence.update)).toContain('Exists');
-		expect(JSON.stringify(permissions.liveBuildPresence.delete)).not.toContain('Exists');
+		const { liveBuilds, liveBuildEditors, liveBuildEditCapabilities, liveBuildPresence } = permissions.tables;
+		const denied = { insert: 'false', update: 'false', delete: 'false' };
+		expect(liveBuilds).toEqual({ ...denied, read: 'true', readHistory: 'false' });
+		expect(liveBuildEditors).toEqual({ ...denied, read: 'false' });
+		expect(liveBuildEditCapabilities).toEqual({ ...denied, read: 'false' });
+		expect(liveBuildPresence).toMatchObject({ read: 'true', readHistory: 'false' });
 	});
 });

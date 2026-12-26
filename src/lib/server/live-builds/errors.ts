@@ -1,4 +1,4 @@
-import type { LiveBuildApiErrorCode, LiveBuildResource } from '$lib/live-builds/contracts';
+import type { LiveBuildApiErrorCode, LiveBuildResource } from '#lib/live-builds/contracts.js';
 
 export class LiveBuildError extends Error {
 	constructor(

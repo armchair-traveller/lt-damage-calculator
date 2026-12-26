@@ -1,38 +1,21 @@
-import { LiveBuildError } from './errors';
+import { dev } from '$app/env';
+import { JAZZ_ADMIN_SECRET, JAZZ_PUBLIC_URLS, JAZZ_SERVER_URL } from '$app/env/private';
+import { PUBLIC_JAZZ_APP_ID } from '$app/env/public';
+import { files, remote, sqlite, type CreateJazzOptions } from 'jazz-tools/backend';
 
-export type JazzLiveBuildConfig = {
-	appId: string;
-	serverUrl: string;
-	backendSecret: string;
-};
+import { LiveBuildError } from './errors.js';
 
-const DEFAULT_JAZZ_SERVER_URL = 'https://v2.sync.jazz.tools/';
-
-function requiredEnvironmentValue(name: string): string {
-	const value = process.env[name]?.trim();
-	if (!value) {
-		throw new LiveBuildError(
-			503,
-			'service_unavailable',
-			`Live sharing is not configured (${name} is missing).`
-		);
-	}
-	return value;
-}
-
-export function getJazzLiveBuildConfig(): JazzLiveBuildConfig {
-	const backendSecret =
-		process.env.JAZZ_BACKEND_SECRET?.trim() || process.env.BACKEND_SECRET?.trim();
-	if (!backendSecret) {
-		throw new LiveBuildError(
-			503,
-			'service_unavailable',
-			'Live sharing is not configured (JAZZ_BACKEND_SECRET is missing).'
-		);
+export function getLiveBuildConfig(): Pick<CreateJazzOptions, 'store' | 'publicUrl'> {
+	if (dev) return { store: sqlite({ path: '.jazz', blobs: files() }) };
+	if (!PUBLIC_JAZZ_APP_ID || !JAZZ_SERVER_URL || !JAZZ_ADMIN_SECRET) {
+		throw new LiveBuildError(503, 'service_unavailable', 'Live sharing is not configured.');
 	}
 	return {
-		appId: requiredEnvironmentValue('PUBLIC_JAZZ_APP_ID'),
-		serverUrl: process.env.PUBLIC_JAZZ_SERVER_URL?.trim() || DEFAULT_JAZZ_SERVER_URL,
-		backendSecret
+		store: remote({
+			appId: PUBLIC_JAZZ_APP_ID,
+			url: JAZZ_SERVER_URL,
+			secret: JAZZ_ADMIN_SECRET
+		}),
+		publicUrl: JAZZ_PUBLIC_URLS
 	};
 }

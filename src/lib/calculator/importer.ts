@@ -1,4 +1,4 @@
-import { PERCENTLESS_STATS, STAT_KEYS, type StatKey, type UiStats } from './model.js';
+import { PERCENTLESS_STATS, STAT_KEYS, type StatKey, type UiStats } from './model.ts';
 
 export type ScreenshotVariant = 'physical' | 'magical';
 export type ImportedStatValues = Partial<Record<StatKey, [string, string]>>;

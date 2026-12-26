@@ -1,18 +1,21 @@
-import { json } from '@sveltejs/kit';
-import { OPENAI_API_KEY } from '$env/static/private';
+import type { Config } from '@sveltejs/adapter-vercel';
+import { OPENAI_API_KEY } from '$app/env/private';
 import { Buffer } from 'node:buffer';
 import type { RequestHandler } from './$types.js';
 import {
 	SCREENSHOT_EXTRACTION_FIELD_KEYS,
 	mapScreenshotExtraction,
 	type ScreenshotExtraction
-} from '$lib/calculator/importer.js';
+} from '#lib/calculator/importer.js';
 import {
 	preprocessScreenshotImage,
 	type PreprocessedScreenshot
-} from '$lib/server/screenshot-preprocessor.js';
+} from '#lib/server/screenshot-preprocessor.js';
 
 export const prerender = false;
+
+// Keep sharp and its native dependencies separate from the Jazz sync function.
+export const config = { split: true } satisfies Config;
 
 const OPENAI_RESPONSES_URL = 'https://api.openai.com/v1/responses';
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -109,12 +112,12 @@ export const POST: RequestHandler = async ({ request }) => {
 export async function _handleImportRequest(request: Request, options: ImportHandlerOptions = {}) {
 	const apiKey = options.apiKey ?? OPENAI_API_KEY;
 	if (!apiKey) {
-		return json({ message: 'OPENAI_API_KEY is not configured.' }, { status: 500 });
+		return Response.json({ message: 'OPENAI_API_KEY is not configured.' }, { status: 500 });
 	}
 
 	const fileResult = await readScreenshotFile(request);
 	if (!fileResult.ok) {
-		return json({ message: fileResult.message }, { status: fileResult.status });
+		return Response.json({ message: fileResult.message }, { status: fileResult.status });
 	}
 
 	let image: PreprocessedScreenshot;
@@ -122,7 +125,7 @@ export async function _handleImportRequest(request: Request, options: ImportHand
 		const preprocessImage = options.preprocessImage ?? preprocessScreenshotImage;
 		image = await preprocessImage(fileResult.bytes);
 	} catch {
-		return json({ message: 'Upload a readable screenshot image.' }, { status: 400 });
+		return Response.json({ message: 'Upload a readable screenshot image.' }, { status: 400 });
 	}
 
 	const clientFetch = options.fetch ?? fetch;
@@ -136,26 +139,26 @@ export async function _handleImportRequest(request: Request, options: ImportHand
 	});
 
 	if (!response.ok) {
-		return json({ message: 'OpenAI could not read the screenshot.' }, { status: 502 });
+		return Response.json({ message: 'OpenAI could not read the screenshot.' }, { status: 502 });
 	}
 
 	let payload: unknown;
 	try {
 		payload = await response.json();
 	} catch {
-		return json({ message: 'OpenAI returned an unreadable response.' }, { status: 502 });
+		return Response.json({ message: 'OpenAI returned an unreadable response.' }, { status: 502 });
 	}
 
 	const text = extractOpenAIText(payload);
 	if (!text) {
-		return json({ message: 'OpenAI returned no extracted stats.' }, { status: 502 });
+		return Response.json({ message: 'OpenAI returned no extracted stats.' }, { status: 502 });
 	}
 
 	try {
 		const extraction = JSON.parse(text) as ScreenshotExtraction;
-		return json(mapScreenshotExtraction(extraction));
+		return Response.json(mapScreenshotExtraction(extraction));
 	} catch {
-		return json({ message: 'OpenAI returned malformed stat data.' }, { status: 502 });
+		return Response.json({ message: 'OpenAI returned malformed stat data.' }, { status: 502 });
 	}
 }
 

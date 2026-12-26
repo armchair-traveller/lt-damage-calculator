@@ -1,16 +1,15 @@
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
-import { requireLiveBuildActor } from '$lib/server/live-builds/auth';
-import { liveBuildErrorResponse, readJsonBody } from '$lib/server/live-builds/request';
-import { createLiveBuild, listLiveBuilds } from '$lib/server/live-builds/service';
+import { requireLiveBuildActor } from '#lib/server/live-builds/auth.js';
+import { liveBuildErrorResponse, readJsonBody } from '#lib/server/live-builds/request.js';
+import { createLiveBuild, listLiveBuilds } from '#lib/server/live-builds/service.js';
 
 export const prerender = false;
 
 export const GET: RequestHandler = async ({ request }) => {
 	try {
-		const actorId = requireLiveBuildActor(request);
-		return json(await listLiveBuilds(actorId), {
+		const actor = await requireLiveBuildActor(request);
+		return Response.json(await listLiveBuilds(actor), {
 			headers: { 'cache-control': 'private, no-store' }
 		});
 	} catch (error) {
@@ -20,9 +19,9 @@ export const GET: RequestHandler = async ({ request }) => {
 
 export const POST: RequestHandler = async ({ request, url }) => {
 	try {
-		const actorId = requireLiveBuildActor(request);
+		const actor = await requireLiveBuildActor(request);
 		const body = await readJsonBody(request);
-		return json(await createLiveBuild(actorId, body, url.origin), {
+		return Response.json(await createLiveBuild(actor, body, url.origin), {
 			status: 201,
 			headers: { 'cache-control': 'no-store' }
 		});

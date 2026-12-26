@@ -4,25 +4,25 @@
 	import type { Attachment } from 'svelte/attachments';
 	import { tick } from 'svelte';
 	import CheckIcon from '@lucide/svelte/icons/check';
-	import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
+	import CircleAlertIcon from '@lucide/svelte/icons/circle-exclamation-point';
 	import ScanTextIcon from '@lucide/svelte/icons/scan-text';
 	import ImagePlusIcon from '@lucide/svelte/icons/image-plus';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import Trash2Icon from '@lucide/svelte/icons/trash';
 	import ClipboardPasteIcon from '@lucide/svelte/icons/clipboard-paste';
 	import CropIcon from '@lucide/svelte/icons/crop';
-	import PanelsLeftRightIcon from '@lucide/svelte/icons/panels-left-right';
+	import PanelsLeftRightIcon from '@lucide/svelte/icons/columns-3';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import ZoomInIcon from '@lucide/svelte/icons/zoom-in';
 	import ZoomOutIcon from '@lucide/svelte/icons/zoom-out';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { ToggleGroup } from 'bits-ui';
-	import * as Alert from '$lib/components/ui/alert/index.js';
-	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
-	import * as Dialog from '$lib/components/ui/dialog/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import PocketHeader from './pocket-header.svelte';
 	import ImportGuide from './import-guide.svelte';
-	import { Spinner } from '$lib/components/ui/spinner/index.js';
-	import { Input } from '$lib/components/ui/input/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import {
 		SCREENSHOT_VARIANTS,
 		findMissingImportedStats,
@@ -30,13 +30,13 @@
 		type ImportedStatValues,
 		type ScreenshotImportResult,
 		type ScreenshotVariant
-	} from '$lib/calculator/importer.js';
-	import { PERCENTLESS_STATS, STAT_KEYS, type StatKey, type UiStats } from '$lib/calculator/model.js';
-	import { statNames } from '$lib/calculator/damage-view.js';
-	import { cleanNumericText } from '$lib/calculator/workbench-impact.js';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Sheet from '$lib/components/ui/sheet/index.js';
-	import * as Table from '$lib/components/ui/table/index.js';
+	} from '#lib/calculator/importer.js';
+	import { PERCENTLESS_STATS, STAT_KEYS, type StatKey, type UiStats } from '#lib/calculator/model.js';
+	import { statNames } from '#lib/calculator/damage-view.js';
+	import { cleanNumericText } from '#lib/calculator/workbench-impact.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
 
 	type Props = {
 		open: boolean;
@@ -381,7 +381,7 @@
 		</PocketHeader>
 
 		<div class="rule"></div>
-		<div class="import-body" class:reviewing={!!result} bind:this={body}>
+		<div class={['import-body', { reviewing: !!result }]} bind:this={body}>
 			<input
 				{@attach fileInputAttachment}
 				id="screenshot-import-file"
@@ -393,7 +393,7 @@
 			/>
 
 			{#if file}
-				<div class="preview" class:compact={!!result} class:reading={loading}>
+				<div class={['preview', { compact: !!result, reading: loading }]}>
 					<Dialog.Root bind:open={previewOpen} onOpenChange={() => zoomed = false}>
 						<Dialog.Trigger class="preview-trigger" aria-label="View screenshot" disabled={previewFailed}>
 							{#if previewFailed}
@@ -414,7 +414,7 @@
 									{#if zoomed}<ZoomOutIcon />{:else}<ZoomInIcon />{/if}
 								</Button>
 							</div>
-							<div class="inspect" class:zoomed>
+							<div class={['inspect', { zoomed }]}>
 								<img src={previewUrl} alt={file.name} />
 							</div>
 						</Dialog.Content>
@@ -429,7 +429,7 @@
 					<div class="drop-overlay">Drop to replace your screenshot</div>
 				{/if}
 			{:else}
-				<div class="drop-zone" class:dragging={dragActive}>
+				<div class={['drop-zone', { dragging: dragActive }]}>
 					<ImportGuide dragging={dragActive} />
 					<div class="upload-actions">
 						<Button size="lg" aria-controls="screenshot-import-file" onclick={openFilePicker}>
@@ -507,7 +507,7 @@
 												{#if index === 1 && PERCENTLESS_STATS.has(row.key)}
 													<span class="pr-2 text-muted-foreground">—</span>
 												{:else}
-													{@const value = selectedStats[row.key]?.[index]}
+													{const value = $derived(selectedStats[row.key]?.[index])}
 													<div class="review-input">
 														<Input
 															inputmode="decimal"

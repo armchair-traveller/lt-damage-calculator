@@ -68,7 +68,7 @@
 						<label class="density">
 							<input class="sr-only" type="radio" name="density" value={size}
 								checked={compact === Boolean(index)} onchange={() => onDensity(Boolean(index))} />
-							<span class="sample" class:dense={index === 1} aria-hidden="true">
+							<span class={['sample', { dense: index === 1 }]} aria-hidden="true">
 								<i></i><i></i><i></i>
 							</span>
 							{size}

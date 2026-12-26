@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
-	import { getDb, getSession, QuerySubscription } from 'jazz-tools/svelte';
-	import { app } from '$lib/schema.js';
+	import { getDb, getJazzContext, QuerySubscription } from 'jazz-tools/svelte';
+	import { app } from '#lib/jazz.generated.js';
 	import {
 		COLLABORATION_HEARTBEAT_MS,
 		COLLABORATION_STALE_AFTER_MS,
@@ -11,7 +11,7 @@
 		type CollaborationPresenceMode,
 		type CollaborationRole,
 		type CollaborationTarget
-	} from '$lib/live-builds/collaboration.js';
+	} from '#lib/live-builds/collaboration.js';
 
 	type OwnPresence = {
 		id: string;
@@ -26,12 +26,16 @@
 	};
 
 	let {
+		buildId,
+		generation,
 		slug,
 		mode,
 		role,
 		target,
 		onParticipants
 	}: {
+		buildId: string;
+		generation: number;
 		slug: string;
 		mode: 'live-edit' | 'live-view';
 		role: CollaborationRole;
@@ -40,33 +44,28 @@
 	} = $props();
 
 	const db = getDb();
-	const session = getSession();
+	const jazz = getJazzContext();
 	let pageVisible = $state(
 		typeof document === 'undefined' || document.visibilityState === 'visible'
 	);
 	let ownPresence = $state.raw<OwnPresence | null>(null);
 	let staleClock = $state(Date.now());
 
-	const builds = new QuerySubscription(() =>
-		slug ? app.liveBuilds.where({ publicSlug: slug }).limit(1) : undefined
+	const presenceRows = new QuerySubscription(() =>
+		app.liveBuildPresence
+			.where({
+				build_id: buildId,
+				generation,
+				visible: true,
+				$updatedAt: {
+					gte: new Date(staleClock - COLLABORATION_STALE_AFTER_MS),
+					lte: new Date(staleClock + COLLABORATION_STALE_AFTER_MS)
+				}
+			})
+			.select('*', '$updatedAt')
+			.orderBy('$updatedAt', 'desc')
+			.limit(128)
 	);
-	const presenceRows = new QuerySubscription(() => {
-		const build = builds.current?.[0];
-		return build?.publicSlug === slug
-			? app.liveBuildPresence.where({
-					build_id: build.id,
-					generation: build.editGeneration,
-					visible: true,
-					$updatedAt: {
-						gte: new Date(staleClock - COLLABORATION_STALE_AFTER_MS),
-						lte: new Date(staleClock + COLLABORATION_STALE_AFTER_MS)
-					}
-				})
-					.select('*', '$updatedAt')
-					.orderBy('$updatedAt', 'desc')
-					.limit(128)
-			: undefined;
-	});
 
 	function rowMode(): CollaborationPresenceMode {
 		return mode === 'live-edit' && role !== 'viewer' ? 'edit' : 'view';
@@ -97,33 +96,33 @@
 		}
 	}
 
-	function updatePresence(id: string, values: PresenceUpdate) {
+	async function updatePresence(id: string, values: PresenceUpdate) {
 		try {
-			db.update(app.liveBuildPresence, id, values);
+			await db.update(app.liveBuildPresence, id, values).wait({ tier: 'global' });
 		} catch {
 			// Presence is intentionally best effort and must never interrupt the workbench.
 		}
 	}
 
-	function deletePresence(id: string) {
+	async function deletePresence(id: string) {
 		try {
-			db.delete(app.liveBuildPresence, id);
+			await db.delete(app.liveBuildPresence, id).wait({ tier: 'global' });
 		} catch {
-			// A stale generation or an interrupted connection can reject cleanup safely.
+			// Stopping sharing or rotating the edit link already deletes the server row.
 		}
 	}
 
 	function markPageVisibility() {
 		pageVisible = document.visibilityState === 'visible';
 		if (!pageVisible && ownPresence) {
-			updatePresence(ownPresence.id, { visible: false, lastSeenAt: new Date() });
+			void updatePresence(ownPresence.id, { visible: false, lastSeenAt: new Date() });
 		}
 	}
 
 	function markPageHidden() {
 		pageVisible = false;
 		if (ownPresence) {
-			updatePresence(ownPresence.id, { visible: false, lastSeenAt: new Date() });
+			void updatePresence(ownPresence.id, { visible: false, lastSeenAt: new Date() });
 		}
 	}
 
@@ -132,10 +131,9 @@
 	}
 
 	$effect(() => {
-		const build = builds.current?.[0];
-		const userId = session.current?.user_id;
+		const userId = jazz.session?.identity.subject;
 		const currentSlug = slug;
-		if (!pageVisible || !build || build.publicSlug !== currentSlug || !userId || !currentSlug) {
+		if (!pageVisible || !userId || !currentSlug) {
 			ownPresence = null;
 			return;
 		}
@@ -145,8 +143,8 @@
 		let inserted: OwnPresence | null = null;
 		try {
 			const result = db.insert(app.liveBuildPresence, {
-				build_id: build.id,
-				generation: build.editGeneration,
+				build_id: buildId,
+				generation,
 				user_id: userId,
 				session_id: sessionIdForSlug(currentSlug),
 				mode: initialMode,
@@ -156,6 +154,9 @@
 			});
 			inserted = { id: result.value.id, mode: initialMode, target: initialTarget };
 			ownPresence = inserted;
+			void result.wait({ tier: 'global' }).catch(() => {
+				if (ownPresence === inserted) ownPresence = null;
+			});
 		} catch {
 			ownPresence = null;
 		}
@@ -163,7 +164,7 @@
 		return () => {
 			if (!inserted) return;
 			if (ownPresence?.id === inserted.id) ownPresence = null;
-			deletePresence(inserted.id);
+			void deletePresence(inserted.id);
 		};
 	});
 
@@ -173,7 +174,7 @@
 		const nextTarget = publishedTarget(nextMode);
 		if (!presence || (presence.mode === nextMode && presence.target === nextTarget)) return;
 
-		updatePresence(presence.id, {
+		void updatePresence(presence.id, {
 			mode: nextMode,
 			target: nextTarget,
 			visible: true,
@@ -189,7 +190,7 @@
 
 		const heartbeat = window.setInterval(() => {
 			const currentMode = rowMode();
-			updatePresence(presence.id, {
+			void updatePresence(presence.id, {
 				mode: currentMode,
 				target: publishedTarget(currentMode),
 				visible: true,
@@ -208,10 +209,10 @@
 
 	const participants = $derived.by(() =>
 		aggregateCollaborationParticipants(
-			builds.current?.[0]?.publicSlug === slug ? (presenceRows.current ?? []) : [],
+			presenceRows.current ?? [],
 			{
 				slug,
-				selfUserId: session.current?.user_id ?? null,
+				selfUserId: jazz.session?.identity.subject ?? null,
 				selfRole: role,
 				now: staleClock
 			}

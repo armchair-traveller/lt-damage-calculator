@@ -4,10 +4,10 @@ import {
 	SnapshotCodecError,
 	createSnapshotEnvelope,
 	normalizeSnapshotEnvelope as normalizeCalculatorSnapshot
-} from '$lib/calculator/snapshot-codec';
-import type { SnapshotEnvelopeV1 } from '$lib/live-builds/contracts';
+} from '#lib/calculator/snapshot-codec.js';
+import type { SnapshotEnvelopeV1 } from '#lib/live-builds/contracts.js';
 
-import { LiveBuildError, badRequest } from './errors';
+import { LiveBuildError, badRequest } from './errors.js';
 
 export const MAX_LIVE_BUILD_DECODED_BYTES = 64 * 1024;
 export const MAX_LIVE_BUILD_COMPRESSED_BYTES = 32 * 1024;

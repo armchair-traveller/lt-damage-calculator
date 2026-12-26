@@ -1,10 +1,9 @@
-import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
-import { requireLiveBuildActor } from '$lib/server/live-builds/auth';
-import { LiveBuildError } from '$lib/server/live-builds/errors';
-import { liveBuildErrorResponse, readJsonBody } from '$lib/server/live-builds/request';
-import { isValidLiveBuildSlug, pinLiveBuild } from '$lib/server/live-builds/service';
+import { requireLiveBuildActor } from '#lib/server/live-builds/auth.js';
+import { LiveBuildError } from '#lib/server/live-builds/errors.js';
+import { liveBuildErrorResponse, readJsonBody } from '#lib/server/live-builds/request.js';
+import { isValidLiveBuildSlug, pinLiveBuild } from '#lib/server/live-builds/service.js';
 
 export const prerender = false;
 
@@ -13,10 +12,10 @@ export const POST: RequestHandler = async ({ request, params }) => {
 		if (!isValidLiveBuildSlug(params.slug)) {
 			throw new LiveBuildError(404, 'not_found', 'Live build not found.');
 		}
-		const actorId = requireLiveBuildActor(request);
+		const actor = await requireLiveBuildActor(request);
 		const body = await readJsonBody(request);
-		return json(
-			{ build: await pinLiveBuild(params.slug, actorId, body) },
+		return Response.json(
+			{ build: await pinLiveBuild(params.slug, actor, body) },
 			{ headers: { 'cache-control': 'no-store' } }
 		);
 	} catch (error) {

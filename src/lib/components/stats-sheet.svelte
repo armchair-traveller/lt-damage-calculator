@@ -1,7 +1,7 @@
 <script lang="ts">
 	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
-	import { PERCENTLESS_STATS, STAT_KEYS, type StatKey, type calculateDashboard } from '$lib/calculator/model.js';
+	import { PERCENTLESS_STATS, STAT_KEYS, type StatKey, type calculateDashboard } from '#lib/calculator/model.js';
 	import * as Sheet from './ui/sheet/index.js';
 	import * as Tabs from './ui/tabs/index.js';
 	import PocketHeader from './pocket-header.svelte';
@@ -43,15 +43,15 @@
 							<tr>
 								<th scope="row">{statLabels[key]}</th>
 								{#each report.buffedStats[key] as value, index (index)}
-									{@const bonus = report.buffStats[key][index]}
-									{@const suffix = index === 1 ? '%' : ''}
+									{const bonus = $derived(report.buffStats[key][index])}
+									{const suffix = $derived(index === 1 ? '%' : '')}
 									<td>
 										{#if index === 1 && PERCENTLESS_STATS.has(key)}
 											<span class="text-muted-foreground">—</span>
 										{:else}
 											{numbers.format(value)}{suffix}
 											{#if bonus}
-												<small class:text-negative={bonus < 0}><span class="sr-only">Bonus </span>{delta.format(bonus)}{suffix}</small>
+												<small class={{ 'text-negative': bonus < 0 }}><span class="sr-only">Bonus </span>{delta.format(bonus)}{suffix}</small>
 											{/if}
 										{/if}
 									</td>

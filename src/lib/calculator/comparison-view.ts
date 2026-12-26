@@ -1,4 +1,4 @@
-import { classifyDisplayedComparison } from './comparison.js';
+import { classifyDisplayedComparison } from './comparison.ts';
 
 export const COMPARISON_METRICS = [
 	{ id: 'avg', label: 'Avg' },

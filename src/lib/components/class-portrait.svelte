@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { getClassPortrait } from '$lib/calculator/class-portraits.js';
-	import type { ClassArt } from '$lib/calculator/class-art.js';
+	import { getClassPortrait } from '#lib/calculator/class-portraits.js';
+	import type { ClassArt } from '#lib/calculator/class-art.js';
 
 	let { art, banner = false }: { art: ClassArt; banner?: boolean } = $props();
 	const portrait = $derived(getClassPortrait(art.src));

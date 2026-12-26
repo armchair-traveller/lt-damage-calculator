@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { getClassArt, type ClassArt } from '$lib/calculator/class-art.js';
-	import { getClassPortrait } from '$lib/calculator/class-portraits.js';
+	import { getClassArt, type ClassArt } from '#lib/calculator/class-art.js';
+	import { getClassPortrait } from '#lib/calculator/class-portraits.js';
 	import * as Sheet from './ui/sheet/index.js';
 
 	let {

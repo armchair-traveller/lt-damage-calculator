@@ -1,8 +1,8 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-	import { afterNavigate, replaceState } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { afterNavigate, goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import CalculatorIcon from '@lucide/svelte/icons/calculator';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
@@ -12,24 +12,24 @@
 	import FoldersIcon from '@lucide/svelte/icons/folders';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import mascot from '$lib/assets/mascot.png';
-	import { damageView, statNames, exampleBuild, compactDamage } from '$lib/calculator/damage-view.js';
+	import mascot from '#lib/assets/mascot.png';
+	import { damageView, statNames, exampleBuild, compactDamage } from '#lib/calculator/damage-view.js';
 	import { DropdownMenu as Menu, Select } from 'bits-ui';
-	import PocketMenu from '$lib/components/pocket-menu.svelte';
-	import PreferencesSheet from '$lib/components/preferences-sheet.svelte';
-	import TipsSheet from '$lib/components/tips-sheet.svelte';
-	import GearSheet from '$lib/components/gear-sheet.svelte';
-	import StatsSheet from '$lib/components/stats-sheet.svelte';
-	import PocketHeader from '$lib/components/pocket-header.svelte';
-	import ValuesSheet from '$lib/components/values-sheet.svelte';
-	import DamageReport from '$lib/components/damage-report.svelte';
-	import ChangeGem from '$lib/components/change-gem.svelte';
-	import StatEditBar from '$lib/components/stat-edit-bar.svelte';
-	import { neighborId, statInputId, statMatches, type StatField } from '$lib/calculator/stat-editor.js';
+	import PocketMenu from '#lib/components/pocket-menu.svelte';
+	import PreferencesSheet from '#lib/components/preferences-sheet.svelte';
+	import TipsSheet from '#lib/components/tips-sheet.svelte';
+	import GearSheet from '#lib/components/gear-sheet.svelte';
+	import StatsSheet from '#lib/components/stats-sheet.svelte';
+	import PocketHeader from '#lib/components/pocket-header.svelte';
+	import ValuesSheet from '#lib/components/values-sheet.svelte';
+	import DamageReport from '#lib/components/damage-report.svelte';
+	import ChangeGem from '#lib/components/change-gem.svelte';
+	import StatEditBar from '#lib/components/stat-edit-bar.svelte';
+	import { neighborId, statInputId, statMatches, type StatField } from '#lib/calculator/stat-editor.js';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { onMount, tick } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
-	import { JazzSvelteProvider } from 'jazz-tools/svelte';
+	import { JazzProvider } from 'jazz-tools/svelte';
 	import { RecoveryPhrase } from 'jazz-tools/passphrase';
 	import SwordsIcon from '@lucide/svelte/icons/swords';
 	import Share2Icon from '@lucide/svelte/icons/share-2';
@@ -41,7 +41,7 @@
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
-	import AlertTriangleIcon from '@lucide/svelte/icons/triangle-alert';
+	import AlertTriangleIcon from '@lucide/svelte/icons/triangle-exclamation-point';
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
@@ -54,8 +54,8 @@
 	import TargetIcon from '@lucide/svelte/icons/target';
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { getClassArt } from '$lib/calculator/class-art.js';
-	import { formatDisplayIncrease, type ComparisonSide } from '$lib/calculator/comparison-view.js';
+	import { getClassArt } from '#lib/calculator/class-art.js';
+	import { formatDisplayIncrease, type ComparisonSide } from '#lib/calculator/comparison-view.js';
 	import {
 		buildWorkbenchCellImpacts,
 		buildWorkbenchImpactRows,
@@ -68,7 +68,7 @@
 		type WorkbenchCellImpact,
 		type WorkbenchImpactRow,
 		type WorkbenchPanelId
-	} from '$lib/calculator/workbench-impact.js';
+	} from '#lib/calculator/workbench-impact.js';
 	import {
 		findFirstEmptyChangeTarget,
 		LT_GEAR_FRAGMENT_PARAM,
@@ -76,21 +76,21 @@
 		parseGearComparisonFragment,
 		type ChangeTarget,
 		type GearComparisonCandidate
-	} from '$lib/calculator/gear-comparison-import.js';
-	import { Badge } from '$lib/components/ui/badge/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
-	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Command from '$lib/components/ui/command/index.js';
-	import { Input } from '$lib/components/ui/input/index.js';
-	import * as Popover from '$lib/components/ui/popover/index.js';
-	import * as Sheet from '$lib/components/ui/sheet/index.js';
-	import { Slider } from '$lib/components/ui/slider/index.js';
-	import * as Tooltip from '$lib/components/ui/tooltip/index.js';
-	import BuildsSharingSheet from '$lib/components/builds-sharing-sheet.svelte';
-	import LiveBuildPresence from '$lib/components/live-build-presence.svelte';
-	import LiveBuildSubscription from '$lib/components/live-build-subscription.svelte';
+	} from '#lib/calculator/gear-comparison-import.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import * as Alert from '#lib/components/ui/alert/index.js';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as Command from '#lib/components/ui/command/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Popover from '#lib/components/ui/popover/index.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import { Slider } from '#lib/components/ui/slider/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
+	import BuildsSharingSheet from '#lib/components/builds-sharing-sheet.svelte';
+	import LiveBuildPresence from '#lib/components/live-build-presence.svelte';
+	import LiveBuildSubscription from '#lib/components/live-build-subscription.svelte';
 	import type {
 		BuildsSharingMode,
 		BuildsSharingTab,
@@ -99,14 +99,14 @@
 		LiveShareSummary,
 		RecoveredLiveShareSummary,
 		RecoveredLiveSharesStatus
-	} from '$lib/components/builds-sharing.js';
-	import ClassPortrait from '$lib/components/class-portrait.svelte';
-	import BuffsSheet from '$lib/components/buffs-sheet.svelte';
-	import * as Field from '$lib/components/ui/field/index.js';
-	import { Separator } from '$lib/components/ui/separator/index.js';
-	import ScreenshotImportSheet from '$lib/components/screenshot-import-sheet.svelte';
-	import ThemeToggle from '$lib/components/theme-toggle.svelte';
-	import { getJazzAuthContext } from '$lib/jazz-auth-context.js';
+	} from '#lib/components/builds-sharing.js';
+	import ClassPortrait from '#lib/components/class-portrait.svelte';
+	import BuffsSheet from '#lib/components/buffs-sheet.svelte';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
+	import ScreenshotImportSheet from '#lib/components/screenshot-import-sheet.svelte';
+	import ThemeToggle from '#lib/components/theme-toggle.svelte';
+	import { getJazzAuthContext } from '#lib/jazz-auth-context.js';
 	import {
 		addLocalBuild,
 		attachRecoveredLiveShare as attachRecoveredLiveShareToLibrary,
@@ -129,7 +129,7 @@
 		updateLocalBuildState,
 		type LocalBuild,
 		type LocalBuildLibrary
-	} from '$lib/calculator/local-build-library.js';
+	} from '#lib/calculator/local-build-library.js';
 	import {
 		createSnapshotEnvelope,
 		decodeSnapshotHash,
@@ -138,7 +138,7 @@
 		readSnapshotFrozenSummary,
 		type SnapshotCompatibility,
 		type SnapshotEnvelopeV1
-	} from '$lib/calculator/snapshot-codec.js';
+	} from '#lib/calculator/snapshot-codec.js';
 	import {
 		buildLiveBuildChanges,
 		createLiveBuild,
@@ -150,8 +150,8 @@
 		rotateLiveBuildEditLink,
 		setLiveBuildPinned,
 		stopLiveBuild
-	} from '$lib/live-builds/client.js';
-	import type { LiveBuildResource } from '$lib/live-builds/contracts.js';
+	} from '#lib/live-builds/client.js';
+	import type { LiveBuildResource } from '#lib/live-builds/contracts.js';
 	import {
 		collaborationTargetLabel,
 		collaborationTargetPanel,
@@ -162,7 +162,7 @@
 		type CollaborationParameterKey,
 		type CollaborationParticipant,
 		type CollaborationTarget
-	} from '$lib/live-builds/collaboration.js';
+	} from '#lib/live-builds/collaboration.js';
 	import {
 		applyClassPreset,
 		applyQuickPreset,
@@ -182,7 +182,7 @@
 		type SelectedBuffs,
 		type StatKey,
 		type UiStats
-	} from '$lib/calculator/model.js';
+	} from '#lib/calculator/model.js';
 
 	const RECOVERY_ACK_KEY = 'ltdc:jazz-recovery-ack:v1';
 	const RECOVERY_CONTINUATION_KEY = 'ltdc:jazz-recovery-continuation:v1';
@@ -591,8 +591,8 @@
 	const hasBChanges = $derived(panelHasEnteredValues(calculator.statsB));
 	const pendingGearImport = $derived(pendingGearImports[0]);
 
-	afterNavigate(() => {
-		if (initialWorkspaceLocationHandled) return;
+	afterNavigate(({ shallow }) => {
+		if (shallow || initialWorkspaceLocationHandled) return;
 		initialWorkspaceLocationHandled = true;
 		void initializeWorkspaceFromLocation();
 	});
@@ -609,40 +609,34 @@
 			buildsSharingOpen = true;
 		}
 		if (jazzAuth.configured) void refreshRecoveredLiveShares();
-		const handleHashChange = () => void initializeWorkspaceFromLocation();
-		const handleStorage = (event: StorageEvent) => {
-			if (event.key !== LOCAL_BUILD_LIBRARY_KEY || !event.newValue || storageError) return;
-			try {
-				let incoming = parseLocalBuildLibrary(event.newValue);
-				if (workspaceMode === 'live-edit' && liveLocalBuildId) {
-					const localLiveBuild = localLibrary.builds.find((build) => build.id === liveLocalBuildId);
-					if (localLiveBuild) {
-						const remoteIndex = incoming.builds.findIndex((build) => build.id === liveLocalBuildId);
-						const builds = [...incoming.builds];
-						if (remoteIndex === -1) builds.push(localLiveBuild);
-						else if (new Date(localLiveBuild.updatedAt) > new Date(builds[remoteIndex].updatedAt)) {
-							builds[remoteIndex] = localLiveBuild;
-						}
-						incoming = { ...incoming, activeBuildId: liveLocalBuildId, builds };
-					}
-				}
-				localLibrary = incoming;
-				if (workspaceMode === 'device') {
-					setCalculatorState(getActiveLocalBuild(incoming).state);
-					if (getActiveLocalBuild(incoming).liveShare) void connectActiveLiveShare();
-				}
-			} catch {
-				// Ignore partially written or future-version values from another tab.
-			}
-		};
-		window.addEventListener('hashchange', handleHashChange);
-		window.addEventListener('storage', handleStorage);
-		return () => {
-			clearTimeout(backupTimer);
-			window.removeEventListener('hashchange', handleHashChange);
-			window.removeEventListener('storage', handleStorage);
-		};
+		return () => clearTimeout(backupTimer);
 	});
+
+	function handleStorage(event: StorageEvent) {
+		if (event.key !== LOCAL_BUILD_LIBRARY_KEY || !event.newValue || storageError) return;
+		try {
+			let incoming = parseLocalBuildLibrary(event.newValue);
+			if (workspaceMode === 'live-edit' && liveLocalBuildId) {
+				const localLiveBuild = localLibrary.builds.find((build) => build.id === liveLocalBuildId);
+				if (localLiveBuild) {
+					const remoteIndex = incoming.builds.findIndex((build) => build.id === liveLocalBuildId);
+					const builds = [...incoming.builds];
+					if (remoteIndex === -1) builds.push(localLiveBuild);
+					else if (new Date(localLiveBuild.updatedAt) > new Date(builds[remoteIndex].updatedAt)) {
+						builds[remoteIndex] = localLiveBuild;
+					}
+					incoming = { ...incoming, activeBuildId: liveLocalBuildId, builds };
+				}
+			}
+			localLibrary = incoming;
+			if (workspaceMode === 'device') {
+				setCalculatorState(getActiveLocalBuild(incoming).state);
+				if (getActiveLocalBuild(incoming).liveShare) void connectActiveLiveShare();
+			}
+		} catch {
+			// Ignore partially written or future-version values from another tab.
+		}
+	}
 
 	$effect(() => {
 		const serialized = serializeState(calculator);
@@ -734,7 +728,6 @@
 		const sharedSlug = params.get('share')?.trim();
 		if (sharedSlug) {
 			workspaceMode = 'live-view';
-			liveSlug = sharedSlug;
 			liveBuild = null;
 			liveEditBaseEnvelope = null;
 			liveLocalBuildId = null;
@@ -745,7 +738,9 @@
 			snapshotInputsLoaded = false;
 			snapshotUrl = null;
 			pendingEditSecret = params.get('edit')?.trim() ?? '';
-			if (pendingEditSecret) removeEditSecretFromLocation();
+			if (pendingEditSecret) await removeEditSecretFromLocation();
+			if (generation !== locationGeneration) return;
+			liveSlug = sharedSlug;
 			await openLiveBuildLink(sharedSlug, generation);
 			return;
 		}
@@ -887,7 +882,7 @@
 	}
 
 	async function getJazzDb() {
-		return (await jazzAuth.getClient()).db;
+		return (await jazzAuth.getSession()).db;
 	}
 
 	function rememberRecoveredLiveBuild(build: LiveBuildResource) {
@@ -923,7 +918,7 @@
 	function replaceCurrentHash(params?: URLSearchParams) {
 		const url = new URL(window.location.href);
 		url.hash = params?.toString() ?? '';
-		replaceState(resolve(`/${url.search}${url.hash}` as '/'), window.history.state ?? {});
+		return goto(url, { replace: true, shallow: true, state: page.state });
 	}
 
 	function createLiveEnvelope(state: CalculatorState = calculator) {
@@ -1065,11 +1060,11 @@
 	function removeEditSecretFromLocation() {
 		const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 		params.delete('edit');
-		replaceCurrentHash(params);
+		return replaceCurrentHash(params);
 	}
 
 	function stripEditSecret() {
-		removeEditSecretFromLocation();
+		void removeEditSecretFromLocation();
 		pendingEditSecret = '';
 	}
 
@@ -1190,10 +1185,7 @@
 			workspaceMode = 'live-edit';
 			liveSyncState = 'synced';
 
-			if (!window.localStorage.getItem(RECOVERY_ACK_KEY) && jazzAuth.auth.secret) {
-				recoveryPhrase = RecoveryPhrase.fromSecret(jazzAuth.auth.secret);
-				recoveryDialogOpen = true;
-			}
+			if (!window.localStorage.getItem(RECOVERY_ACK_KEY)) await revealRecoveryPhrase();
 		} catch (error) {
 			if (generation !== liveConnectionGeneration) return;
 			handleLiveError(error, 'Could not create the live share. This draft is still saved on your device.');
@@ -1396,7 +1388,7 @@
 		clearLiveConflict();
 		sharingError = null;
 		liveSyncState = 'idle';
-		replaceCurrentHash();
+		void replaceCurrentHash();
 		showWorkbenchApplyNotice(message);
 	}
 
@@ -1472,7 +1464,7 @@
 		clearLiveConflict();
 		liveSyncState = 'idle';
 		showWorkbenchApplyNotice('Sharing stopped. Draft kept on this device.');
-		replaceCurrentHash();
+		void replaceCurrentHash();
 	}
 
 	function openLocalBuild(buildId: string, clearLocation = true) {
@@ -1494,7 +1486,7 @@
 		clearLiveConflict();
 		liveSyncState = 'idle';
 		setCalculatorState(build.state);
-		if (clearLocation) replaceCurrentHash();
+		if (clearLocation) void replaceCurrentHash();
 		if (build.liveShare) void connectActiveLiveShare();
 	}
 
@@ -1622,17 +1614,15 @@
 		clearLiveConflict();
 		setCalculatorState(recoveredBuild.snapshot.state);
 		liveSyncState = 'synced';
-		replaceCurrentHash();
+		void replaceCurrentHash();
 		buildsSharingOpen = true;
 		buildsSharingTab = 'share';
 		showWorkbenchApplyNotice('Attached the recovered share to this device.');
 	}
 
-	function revealRecoveryPhrase() {
-		if (!jazzAuth.auth.secret) {
-			throw new Error('The live-share identity is still loading. Try again in a moment.');
-		}
-		recoveryPhrase = RecoveryPhrase.fromSecret(jazzAuth.auth.secret);
+	async function revealRecoveryPhrase() {
+		const session = await jazzAuth.getSession();
+		recoveryPhrase = RecoveryPhrase.fromSecret(session.exportDeviceKey());
 		recoveryDialogOpen = true;
 	}
 
@@ -1649,7 +1639,8 @@
 		recoveredLiveSharesError = null;
 		recoveredLiveSharesStatus = 'loading';
 		try {
-			await jazzAuth.auth.login(recoveredSecret);
+			const session = await jazzAuth.getSession();
+			await session.restoreDeviceAccount(recoveredSecret);
 		} catch (error) {
 			window.sessionStorage.removeItem(RECOVERY_CONTINUATION_KEY);
 			recoveredLiveSharesStatus = 'error';
@@ -1809,12 +1800,7 @@
 
 		const payload = parseGearComparisonFragment(window.location.hash);
 		fragmentParams.delete(LT_GEAR_FRAGMENT_PARAM);
-		const cleanUrl = new URL(window.location.href);
-		cleanUrl.hash = fragmentParams.toString();
-		replaceState(
-			resolve(`/${cleanUrl.search}${cleanUrl.hash}` as '/'),
-			window.history.state ?? {}
-		);
+		void replaceCurrentHash(fragmentParams);
 
 		if (!payload) {
 			showWorkbenchApplyNotice('Gear comparison link could not be imported.');
@@ -2150,7 +2136,13 @@
 
 </script>
 
-<svelte:window onkeydown={openSearchShortcut} ononline={handleOnline} onoffline={handleOffline} />
+<svelte:window
+	onkeydown={openSearchShortcut}
+	ononline={handleOnline}
+	onoffline={handleOffline}
+	onhashchange={initializeWorkspaceFromLocation}
+	onstorage={handleStorage}
+/>
 <svelte:document
 	onvisibilitychange={handleVisibilityChange}
 	onfocusin={handleCollaborationInteraction}
@@ -2169,28 +2161,32 @@
 </svelte:head>
 
 <svelte:boundary onerror={handleJazzRuntimeError}>
-	{#if jazzAuth.client}
-		<JazzSvelteProvider client={jazzAuth.client}>
-			{#if liveSlug && jazzAuth.configured}
-				{#key liveSlug}
-					<LiveBuildSubscription
-						slug={liveSlug}
-						onRevision={handleLiveRevision}
-						onUnavailable={handleLiveUnavailable}
-						onError={(error) => handleLiveError(error, 'The live connection was interrupted.')}
-					/>
-					{#if collaborationMode}
-						<LiveBuildPresence
-							slug={liveSlug}
-							mode={collaborationMode}
-							role={collaborationRole}
-							target={workspaceMode === 'live-edit' ? collaborationTarget : null}
-							onParticipants={handleCollaborationParticipants}
-						/>
-					{/if}
-				{/key}
-			{/if}
-		</JazzSvelteProvider>
+	{#if liveSlug && jazzAuth.session}
+		<JazzProvider session={jazzAuth.session}>
+			{#snippet loading()}{/snippet}
+			{#key liveSlug}
+				<LiveBuildSubscription
+					slug={liveSlug}
+					onRevision={handleLiveRevision}
+					onUnavailable={handleLiveUnavailable}
+					onError={(error) => handleLiveError(error, 'The live connection was interrupted.')}
+				>
+					{#snippet children(buildId, generation)}
+						{#if collaborationMode}
+							<LiveBuildPresence
+								{buildId}
+								{generation}
+								slug={liveSlug}
+								mode={collaborationMode}
+								role={collaborationRole}
+								target={workspaceMode === 'live-edit' ? collaborationTarget : null}
+								onParticipants={handleCollaborationParticipants}
+							/>
+						{/if}
+					{/snippet}
+				</LiveBuildSubscription>
+			{/key}
+		</JazzProvider>
 	{/if}
 </svelte:boundary>
 
@@ -2314,7 +2310,7 @@
 					{#if visibleCollaborationParticipants.length > 0}
 						<div role="list" class="flex max-h-72 flex-col gap-1 overflow-y-auto">
 							{#each visibleCollaborationParticipants as participant (participant.id)}
-								{@const canReveal = participant.target && !(workspaceMode === 'live-view' && participant.target === 'buffs')}
+								{const canReveal = $derived(participant.target && !(workspaceMode === 'live-view' && participant.target === 'buffs'))}
 								<div role="listitem">
 									{#if canReveal}
 										<Button
@@ -2366,7 +2362,7 @@
 {/if}
 
 {#if !snapshotFrozenOnly}
-<main id="calculator-workspace" class:shared={workspaceMode !== 'device'} class:read-only={readOnlyWorkspace} inert={readOnlyWorkspace && !sharedWorkspaceReady}>
+<main id="calculator-workspace" class={{ shared: workspaceMode !== 'device', 'read-only': readOnlyWorkspace }} inert={readOnlyWorkspace && !sharedWorkspaceReady}>
 	<Tooltip.Provider delayDuration={250}>
 		<nav class="tool-rail" aria-label="Calculator tools">
 			<button aria-label="Back to top" class="mascot" onclick={() => scrollToSection('calculator-workspace')}>
@@ -2475,7 +2471,7 @@
 					</Button>
 				{/if}
 			</div>
-			<div class="build-controls" class:long-preset={(selectedClassPreset?.length ?? 0) > 11}>
+			<div class={['build-controls', { 'long-preset': (selectedClassPreset?.length ?? 0) > 11 }]}>
 				<div class="class-control relative" data-collaboration-target={parameterCollaborationTarget('class-preset')}>
 					{@render collaborationFieldMarker(parameterCollaborationTarget('class-preset'))}
 					<Popover.Root bind:open={classPresetOpen}>
@@ -2557,7 +2553,7 @@
 						</Select.Portal>
 					</Select.Root>
 				</div>
-				<button class="buffs-button" class:excluded={!buffed} aria-label={`Buffs, ${activeBuffCount} active`} aria-haspopup="dialog" aria-expanded={readOnlyWorkspace ? auditOpen : buffsOpen} onclick={openBuffsSheet}>
+				<button class={['buffs-button', { excluded: !buffed }]} aria-label={`Buffs, ${activeBuffCount} active`} aria-haspopup="dialog" aria-expanded={readOnlyWorkspace ? auditOpen : buffsOpen} onclick={openBuffsSheet}>
 					<FlaskConicalIcon /><span>Buffs</span><b>{activeBuffCount}</b>
 				</button>
 				<button aria-label="Combat settings" aria-haspopup="dialog" aria-expanded={combatOpen} class="combat-button" onclick={() => combatOpen = true}>
@@ -2566,10 +2562,10 @@
 			</div>
 
 			<div class="workspace">
-				<section id="stats" class="stats-panel" data-collaboration-target="workbench" aria-label="Character stats" class:compact>
+				<section id="stats" class={['stats-panel', { compact }]} data-collaboration-target="workbench" aria-label="Character stats">
 					<div class="table-actions">
 						{#if searchOpen}
-							{@const count = groups.reduce((sum, group) => sum + group.keys.length, 0)}
+							{const count = $derived(groups.reduce((sum, group) => sum + group.keys.length, 0))}
 							<div class="search-line">
 								<SearchIcon />
 								<input id="stat-search" type="search" placeholder="Find a stat" aria-label="Find a stat" autocomplete="off" enterkeyhint="go" bind:value={search}
@@ -2614,7 +2610,7 @@
 								</Menu.Trigger>
 								<PocketMenu class="w-56">
 									{#each ['a', 'b'] as const as id (id)}
-										{@const other = id === 'a' ? 'b' : 'a'}
+										{const other = $derived(id === 'a' ? 'b' : 'a')}
 										<Menu.Item disabled={id === 'a' ? !hasAChanges : !hasBChanges} onSelect={() => replaceColumn(other, id)}>
 											<CopyIcon /> Copy {id.toUpperCase()} to {other.toUpperCase()}
 											<span class="menu-gems"><ChangeGem side={id} /><ArrowRightIcon /><ChangeGem side={other} /></span>
@@ -2752,7 +2748,7 @@
 					</Menu.Trigger>
 					<PocketMenu class="w-72">
 						{#if selectedClassPreset}
-							{@const name = selectedClassPreset}
+							{const name = $derived(selectedClassPreset)}
 							<Menu.Item disabled={!classPresetCustomized} onSelect={() => calculator.settings = applyClassPreset(calculator.settings, name)}>
 								<RotateCcwIcon /> Restore {selectedClassArt.label} preset
 							</Menu.Item>
@@ -2891,8 +2887,8 @@
 	onImportBackup={requestBackupImport}
 	onRefreshRecoveredLiveShares={jazzAuth.configured ? refreshRecoveredLiveShares : undefined}
 	onAttachRecoveredLiveShare={jazzAuth.configured ? attachRecoveredLiveShareToDevice : undefined}
-	onRevealRecoveryPhrase={revealRecoveryPhrase}
-	onRestoreIdentity={restoreLiveShareIdentity}
+	onRevealRecoveryPhrase={jazzAuth.configured ? revealRecoveryPhrase : undefined}
+	onRestoreIdentity={jazzAuth.configured ? restoreLiveShareIdentity : undefined}
 	onAcknowledgeRecoveryPhrase={acknowledgeRecoveryPhrase}
 	onForkToDrafts={forkCurrentToDrafts}
 	onOpenDrafts={openMyDrafts}
@@ -2938,7 +2934,7 @@
 {/snippet}
 
 {#snippet collaborationPanelMarker(target: CollaborationTarget)}
-	{@const collaborators = remoteCollaboratorsForSurface(target)}
+	{const collaborators = $derived(remoteCollaboratorsForSurface(target))}
 	{#if collaborators.length > 0}
 		<span aria-hidden="true" class="pointer-events-none flex items-center gap-1.5 text-xs text-muted-foreground">
 			<span class="flex -space-x-1">
@@ -2957,7 +2953,7 @@
 {/snippet}
 
 {#snippet collaborationFieldMarker(target: CollaborationTarget)}
-	{@const collaborators = remoteCollaboratorsForTarget(target)}
+	{const collaborators = $derived(remoteCollaboratorsForTarget(target))}
 	{#if collaborators.length > 0}
 		<div aria-hidden="true" class="pointer-events-none absolute inset-0 z-20 rounded-sm motion-reduce:transition-none">
 			<span
@@ -2988,7 +2984,7 @@
 {/snippet}
 
 {#snippet mobilePanelPresence(panelId: WorkbenchPanelId)}
-	{@const collaborators = remoteCollaboratorsForPanel(panelId)}
+	{const collaborators = $derived(remoteCollaboratorsForPanel(panelId))}
 	{#if collaborators.length > 0}
 		<span aria-hidden="true" class="ml-1 inline-flex items-center -space-x-0.5">
 			{#each collaborators.slice(0, 3) as participant (participant.id)}
@@ -3016,13 +3012,13 @@
 {/snippet}
 
 {#snippet statInput(panelId: WorkbenchPanelId, stats: UiStats, key: StatKey, index: 0 | 1)}
-	{@const inputId = statInputId(panelId, key, index)}
-	{@const collaborationFieldTarget = statCollaborationTarget(panelId, key, index)}
-	{@const state = inputState(panelId, stats[key][index], inputId, index)}
-	{@const cellImpact = cellImpactFor(panelId, key, index)}
-	{@const label = `${panelLabel(panelId)} ${statLabels[key]} ${index === 0 ? 'flat' : 'percent'}`}
-	{@const valueHint = state.displayValue ? ` · ${state.displayValue}${index === 1 ? '%' : ''}` : ''}
-	{@const positiveDraft = state.focused && panelId !== 'base' && Number(cleanNumericText(state.draftValue)) > 0 && !state.draftValue.includes('+')}
+	{const inputId = $derived(statInputId(panelId, key, index))}
+	{const collaborationFieldTarget = $derived(statCollaborationTarget(panelId, key, index))}
+	{const state = $derived(inputState(panelId, stats[key][index], inputId, index))}
+	{const cellImpact = $derived(cellImpactFor(panelId, key, index))}
+	{const label = $derived(`${panelLabel(panelId)} ${statLabels[key]} ${index === 0 ? 'flat' : 'percent'}`)}
+	{const valueHint = $derived(state.displayValue ? ` · ${state.displayValue}${index === 1 ? '%' : ''}` : '')}
+	{const positiveDraft = $derived(state.focused && panelId !== 'base' && Number(cleanNumericText(state.draftValue)) > 0 && !state.draftValue.includes('+'))}
 	<div
 		class="stat-cell"
 		data-filled={state.filled}
@@ -3073,9 +3069,9 @@
 {/snippet}
 
 {#snippet workbenchImpactCell(row: WorkbenchImpactRow)}
-	{@const hasA = calculator.statsA[row.key].some(isNonZeroValue)}
-	{@const hasB = calculator.statsB[row.key].some(isNonZeroValue)}
-	{@const side = hasA && hasB ? row.winner : hasA ? 'a' : 'b'}
+	{const hasA = $derived(calculator.statsA[row.key].some(isNonZeroValue))}
+	{const hasB = $derived(calculator.statsB[row.key].some(isNonZeroValue))}
+	{const side = $derived(hasA && hasB ? row.winner : hasA ? 'a' : 'b')}
 	<div class="impact-cell">
 		{#if row.hasInput}
 			<span data-panel={side} title={`A ${formatDisplayIncrease(row.aImpact)} · B ${formatDisplayIncrease(row.bImpact)}`}>

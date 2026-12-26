@@ -28,15 +28,15 @@
 		type NumericStats,
 		type SelectedBuffs,
 		type StatKey
-	} from '$lib/calculator/model.js';
-	import { statMatches } from '$lib/calculator/stat-editor.js';
-	import PocketHeader from '$lib/components/pocket-header.svelte';
-	import { Button } from '$lib/components/ui/button/index.js';
-	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
-	import * as Empty from '$lib/components/ui/empty/index.js';
-	import * as Field from '$lib/components/ui/field/index.js';
-	import * as InputGroup from '$lib/components/ui/input-group/index.js';
-	import * as Sheet from '$lib/components/ui/sheet/index.js';
+	} from '#lib/calculator/model.js';
+	import { statMatches } from '#lib/calculator/stat-editor.js';
+	import PocketHeader from '#lib/components/pocket-header.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
 
 	type Props = {
 		open?: boolean;
@@ -231,7 +231,7 @@
 	label: string, value: string, onChange: (next: string) => void,
 	group?: { key: string; options: Buff[]; active: boolean }
 )}
-	{@const valueId = (group?.key ?? id + '-tier') + '-value'}
+	{const valueId = $derived((group?.key ?? id + '-tier') + '-value')}
 	<Select.Root type="single" {value} onValueChange={onChange} loop scrollAlignment="center">
 		<Select.Trigger
 			id={group?.key}
@@ -254,7 +254,7 @@
 				<Select.ScrollUpButton class="buff-scroll"><ChevronUpIcon /></Select.ScrollUpButton>
 				<Select.Viewport class="buff-options">
 					<Select.Group aria-label={label}>
-						{@const empty = group ? 'None' : 'All tiers'}
+						{const empty = $derived(group ? 'None' : 'All tiers')}
 						<Select.Item value={empty}>
 							{#if !group}<LayersIcon />{/if}
 							{empty}
@@ -270,7 +270,7 @@
 							{/each}
 						{:else}
 							{#each counts as tier (tier.name)}
-								{@const Icon = icons[tier.name]}
+								{const Icon = $derived(icons[tier.name])}
 								<Select.Item value={tier.name}>
 									<Icon />{tier.name}
 									<span class="tier-amount">{tier.count} active</span>
@@ -306,7 +306,7 @@
 			<span class="buff-average" aria-live="polite">
 				<span title="Average base damage with buffs"><span>Buffed</span> avg.</span>
 				{#key average}<strong>{average}</strong>{/key}
-				<b class:neutral={!activeCount}>{gain}</b>
+				<b class={{ neutral: !activeCount }}>{gain}</b>
 			</span>
 		</PocketHeader>
 
@@ -391,7 +391,7 @@
 					{#if tier.singles.length}
 						<Field.Group class="grid grid-cols-1 gap-y-0 sm:grid-cols-2 sm:gap-x-5">
 							{#each tier.singles as item (item.name)}
-								{@const key = [id, tier.name, item.name].join('-').replaceAll(' ', '-')}
+								{const key = $derived([id, tier.name, item.name].join('-').replaceAll(' ', '-'))}
 								<Field.Field orientation="horizontal" class="buff-row">
 									<Checkbox
 										id={key}
@@ -413,8 +413,8 @@
 					{#if tier.choices.length}
 						<Field.Group class="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-2 sm:gap-x-5">
 							{#each tier.choices as group (group.label)}
-								{@const key = [id, tier.name, group.label].join('-').replaceAll(' ', '-')}
-								{@const choose = (name: string) => replaceBuffs(setChoiceBuff(selected, tier.name, group.label, name))}
+								{const key = $derived([id, tier.name, group.label].join('-').replaceAll(' ', '-'))}
+								{const choose = (name: string) => replaceBuffs(setChoiceBuff(selected, tier.name, group.label, name))}
 								<Field.Field class="min-w-0 gap-1.5">
 									<Field.Label for={key}>{group.label}</Field.Label>
 									{@render picker(group.label, group.value, choose, { key, options: group.alternatives, active: !!group.option })}

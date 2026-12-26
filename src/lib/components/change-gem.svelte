@@ -1,7 +1,7 @@
 <script lang="ts">
-	import ruby from '$lib/assets/ruby.png';
-	import sapphire from '$lib/assets/sapphire.png';
-	import type { ComparisonSide } from '$lib/calculator/comparison-view.js';
+	import ruby from '#lib/assets/ruby.png';
+	import sapphire from '#lib/assets/sapphire.png';
+	import type { ComparisonSide } from '#lib/calculator/comparison-view.js';
 
 	let { side }: { side: ComparisonSide } = $props();
 </script>
