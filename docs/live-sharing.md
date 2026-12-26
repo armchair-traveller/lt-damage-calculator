@@ -15,22 +15,13 @@ Attaching a share fetches its current snapshot and checks ownership again.
 
 ## Cloud migration and recovery
 
-Production uses the `lt-damage-calculator-beta` Jazz Cloud app. The original
-`lt-damage-calculator` app is the alpha.53 archive. Leave it disconnected from the live site
-and scheduled cleanup. Its historical versions, deleted records and original Jazz account
-metadata remain there. An application-level export cannot recreate that history in another
-core. Never import deleted shares as active rows or reactivate old edit links.
-
-The cutover compared all four tables in the alpha `prod` environment on branch `main`
-with the beta core. Only active rows are eligible for transfer. The pre-cutover encrypted
-JSON export also includes deleted rows, separated from the active set. Keep backups and
-keys outside the repository. Preserve UUIDs, foreign keys, raw envelope bytes, timestamps,
-edit generations and ownership subjects when verifying restored data.
+Production uses the `lt-damage-calculator-beta` Jazz Cloud app. The alpha.53 app and
+the temporary migration backup were retired after verification. There is no alpha rollback
+target. Use a build compatible with the active beta core for any rollback.
 
 The new core assigns its own account UUIDs. Durable grants use the verified device identity
 subject, which stays the same when a browser restores the same key. The original site origin
-must stay stable for access to the device library. Roll back code only to a build compatible
-with the active core. Switching to the alpha archive would lose access to newer edits.
+must stay stable for access to the device library.
 
 ## Development and schema changes
 
