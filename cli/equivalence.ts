@@ -24,7 +24,7 @@ export function verifiedEquivalents(
 			return calculateDashboard({ ...state, statsA }).raw.buffedIncreaseA.avg * 100;
 		}
 
-		// Resolve both sides of a live estimate in stat units. Different amounts
+		// Resolve both sides of a TK estimate in stat units. Different amounts
 		// of flat CDMG can give the same gain rounded to two decimal places.
 		const calibrated = (key === 'abnormal' && estimates.statusEstimate)
 			|| (key === 'ratio' && estimates.ratioEstimate)

@@ -90,7 +90,7 @@ test('slot replacements subtract the worn piece, survive restart and undo togeth
 	assert.deepEqual(invoke('undo'), saved);
 });
 
-test('Terror Knight scores net status at the Nova rate but keeps the full item and sheet', async (t) => {
+test('Terror Knight discounts net status but keeps the full item and sheet', async (t) => {
 	const { invoke, run, seed } = sandbox(t);
 	seed();
 	const original = invoke('update', '{"class":"Terror Knight","slots":{"ring":{"status":30}}}');
@@ -119,7 +119,7 @@ test('Terror Knight scores net status at the Nova rate but keeps the full item a
 	assert.deepEqual(equipped.settings, original.settings);
 });
 
-test('TK ranks a STR Ratio swap using Fight Arena and equips the actual points', async (t) => {
+test('TK discounts a STR Ratio swap and equips the actual points', async (t) => {
 	const { invoke, run, seed } = sandbox(t);
 	seed();
 	const original = invoke('update', '{"class":"Terror Knight","slots":{"ring":{"ratio":2}}}');

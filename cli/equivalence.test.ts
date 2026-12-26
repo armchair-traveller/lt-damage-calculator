@@ -25,7 +25,7 @@ test('boss-only amplification reproduces the gain and status has no equivalent',
 	assert.equal(actual.toFixed(2), '1.00');
 });
 
-test('Nova status and flat CDMG agree in both directions, including losses and mixed bonuses', () => {
+test('TK status and flat CDMG agree in both directions, including losses and mixed bonuses', () => {
 	const current = emptyLoadout();
 	current.state = configure(current.state, { class: 'Terror Knight' });
 	const build = { name: 'TK', current, history: [] };
@@ -69,7 +69,7 @@ test('only TK status and ratio are discounted, and status still excludes bosses'
 	assert.ok(status(0.4).gainPct > status(0.5).gainPct);
 });
 
-test('Fight Arena STR Ratio matches flat CDMG in both directions and stacks with Nova status', () => {
+test('TK STR Ratio matches flat CDMG in both directions and stacks with status', () => {
 	const current = emptyLoadout();
 	current.state = configure(current.state, { class: 'Terror Knight' });
 	// With minimum capped, the original CDMG estimate and the calibrated one
@@ -81,7 +81,7 @@ test('Fight Arena STR Ratio matches flat CDMG in both directions and stacks with
 		const settings = { bossWeight };
 		const result = equivalence(build, { settings, delta: { 'STR Ratio': '+1%' } });
 		const reverse = equivalence(build, { settings, cdmg: 8.4 });
-		assert.equal(result.ratioEstimate?.model, 'Fight Arena');
+		assert.equal(result.ratioEstimate?.cdmgPerRatio, 8.4);
 		assert.equal(result.equivalents.critical[0], '8.40');
 		assert.equal(reverse.equivalents.ratio[0], '1.00');
 		assert.ok(Math.abs(result.gainPct - reverse.gainPct) < 1e-10);

@@ -66,26 +66,11 @@ New sheets start with buffs off and the calculator's default settings unless ove
 - Each build remembers its last comparison across processes. `rerun` keeps the other options, replaces each supplied label in full and merges settings. Pass `"id"` from `comparison.id` to guard against a different chat replacing the comparison. `last` recalculates using the checked-out engine.
 - `equiv` gives the calculator's flat and multiplier alternatives for a given weighted gain, flat CDMG or signed change. The CLI checks the site's estimates against the forward damage calculation and refines them when needed. A dash marks an unavailable or unreachable change. Values are rounded to two decimals.
 
-### Terror Knight live damage tests
+### Terror Knight comparisons
 
-For **Terror Knight only**, `$stats` and the CLI use estimates from live damage tests. These should be more accurate than the website's original formula for similar runs. The website can rank the same items differently because it gives these bonuses their full formula value.
+Enter Status Effect Damage and STR Ratio at their full values. The CLI applies class adjustments to gains, rankings and equivalents automatically. The website uses its base formula, so the rankings can differ. Equips, combat power, absolute damage and snapshots retain the original stats.
 
-| Live TK test | Bonus | Estimated flat CDMG |
-| --- | --- | ---: |
-| Nova, 50% normal and 50% boss | +6 Status Effect Damage | 1 |
-| Fight Arena | +1% STR Ratio | 8.4 |
-
-Enter both stats at their full values. For example, going from 34% to 35% STR Ratio adds one percentage point. STR Ratio and the regular STR multiplier are separate stats. The CLI checks each bonus against flat CDMG on the buffed build and only reduces its value if the formula puts it above the live estimate.
-
-Status contributes only against normal enemies. For dungeons with more mobbing, the weighted estimate requires **at least 5 Status per flat CDMG**. That limit is provisional until tested with other dungeons and stronger builds.
-
-```sh
-./lt equiv '{"cdmg":1}'
-./lt equiv '{"cdmg":1,"settings":{"bossWeight":0.4}}'
-./lt equiv '{"delta":{"STR Ratio":"1%"}}'
-```
-
-When a discount applies, `statusEstimate.statusPerCdmg` reports Status per flat CDMG (`null` for bosses only), and `ratioEstimate.cdmgPerRatio` reports flat CDMG per STR Ratio point. Rankings, `gainPct` and equivalences use the estimates. Equips, `avgDamage`, combat power and site snapshots preserve the original stats.
+Use `./lt equiv '{"delta":{"STR Ratio":"1%"}}'` for the value of one STR Ratio point. STR Ratio is separate from the STR multiplier. Use `./lt equiv '{"cdmg":1}'` to see the equivalent Status for the active enemy mix.
 
 ## Tooltip labels
 
