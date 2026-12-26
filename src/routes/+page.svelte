@@ -2427,7 +2427,7 @@
 	</div>
 {/if}
 
-{#if !snapshotFrozenOnly && (!readOnlyWorkspace || sharedWorkspaceReady)}
+{#if hydrated && !snapshotFrozenOnly && (!readOnlyWorkspace || sharedWorkspaceReady)}
 <main id="calculator-workspace" class={{ shared: workspaceMode !== 'device', 'read-only': readOnlyWorkspace }}>
 	<Tooltip.Provider delayDuration={250}>
 		<nav class="tool-rail" aria-label="Calculator tools">

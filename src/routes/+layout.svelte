@@ -42,5 +42,5 @@
 	});
 </script>
 
-<ModeWatcher />
+<ModeWatcher disableHeadScriptInjection />
 {@render children()}

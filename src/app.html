@@ -2,6 +2,31 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
+		<meta name="color-scheme" content="light dark" />
+		<style>
+			:root {
+				color-scheme: light dark;
+				--background: light-dark(#fffefa, #19191c);
+				background-color: var(--background);
+			}
+		</style>
+		<script>
+			// This client-rendered page paints before ModeWatcher mounts.
+			(() => {
+				let mode;
+				try {
+					mode = localStorage.getItem('mode-watcher-mode');
+				} catch {
+					// Use the device preference when storage is unavailable.
+				}
+				if (mode !== 'light' && mode !== 'dark') {
+					mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+				}
+				const root = document.documentElement;
+				root.style.colorScheme = mode;
+				root.classList.toggle('dark', mode === 'dark');
+			})();
+		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 		<link rel="icon" href="%sveltekit.assets%/favicon.ico" />

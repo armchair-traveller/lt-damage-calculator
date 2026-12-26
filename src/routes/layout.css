@@ -9,7 +9,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-	--background: #fffefa;
+	/* The initial document sets --background before this stylesheet loads. */
 	--foreground: #222229;
 	--card: #fff;
 	--card-foreground: var(--foreground);
@@ -51,8 +51,6 @@
 }
 
 .dark {
-	color-scheme: dark;
-	--background: #19191c;
 	--foreground: #f8f6f1;
 	--card: #232327;
 	--popover: var(--card);
