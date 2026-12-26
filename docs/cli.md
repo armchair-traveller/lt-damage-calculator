@@ -1,6 +1,6 @@
 # LaTale CLI and Codex skill
 
-In Codex, use [`$latale`](../.agents/skills/latale/SKILL.md) with a screenshot or a question like “50 CDMG or 5% ATK?” The agent reads the picture and runs the calculator. The CLI accepts structured data and works offline with Node 24, without a dev server or API key. Run the examples from the repository root.
+In Codex, use [`$gear-check`](../.agents/skills/gear-check/SKILL.md) with a screenshot or a question like “50 CDMG or 5% ATK?” The agent reads the picture and runs the calculator. The CLI accepts structured data and works offline with Node 24, without a dev server or API key. Run the examples from the repository root.
 
 ```sh
 ./lt help

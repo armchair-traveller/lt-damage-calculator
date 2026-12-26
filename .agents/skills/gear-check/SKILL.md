@@ -1,9 +1,9 @@
 ---
-name: latale
-description: Compare LaTale gear and stat changes from screenshots or shorthand against a saved build, or update that build.
+name: gear-check
+description: Compare gear and stat changes from screenshots or shorthand against a saved build, or update that build.
 ---
 
-# LaTale build assistant
+# Gear Check
 
 Help the player decide what to equip. Read screenshots directly and calculate with `./lt` from the repo root. A clear comparison takes one command. The CLI loads the active build and any named slot automatically. Use `--build NAME` for another character.
 
