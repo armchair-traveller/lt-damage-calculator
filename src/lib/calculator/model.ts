@@ -564,21 +564,22 @@ export function calculateDashboard(state: CalculatorState) {
 
 export function calculateEquivalenceTables(
 	state: CalculatorState,
-	values: { perc: number; critical: number }
+	values: { perc: number; critical: number },
+	buffed = true
 ) {
-	const dashboard = calculateDashboard(state);
-	const settings = dashboard.settings;
-	const defenses = dashboard.defenses;
-	const buffedStats = dashboard.buffedStats;
-	const critStats = applyChanges(buffedStats, { critical: [values.critical, 0] }) as NumericStats;
+	const settings = normalizeSettings(state.settings);
+	const defenses = getDefenses(settings.target);
+	const base = toNumericStats(state.stats);
+	const stats = buffed ? applyChanges(base, getBuffStats(state.selectedBuffs)) as NumericStats : base;
+	const critStats = applyChanges(stats, { critical: [values.critical, 0] }) as NumericStats;
 
 	let critIncrease = getAverageDamage(
 		compareDamage(
-			calculateDamage(buffedStats, settings, defenses, 'normal') as number,
+			calculateDamage(stats, settings, defenses, 'normal') as number,
 			calculateDamage(critStats, settings, defenses, 'normal') as number
 		) as number,
 		compareDamage(
-			calculateDamage(buffedStats, settings, defenses, 'boss') as number,
+			calculateDamage(stats, settings, defenses, 'boss') as number,
 			calculateDamage(critStats, settings, defenses, 'boss') as number
 		) as number,
 		settings.bossWeight
@@ -586,13 +587,13 @@ export function calculateEquivalenceTables(
 	critIncrease *= 100;
 
 	const percent = calculateEquivalenceIncrease(
-		buffedStats,
+		stats,
 		settings,
 		defenses,
 		toNumber(values.perc) / 100
 	) as Record<StatKey, [number | string, number | string]>;
 	const critical = calculateEquivalenceIncrease(
-		buffedStats,
+		stats,
 		settings,
 		defenses,
 		critIncrease / 100

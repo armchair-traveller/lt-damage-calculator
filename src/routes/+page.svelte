@@ -3,57 +3,57 @@
 <script lang="ts">
 	import { afterNavigate, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import favicon from '$lib/assets/favicon.ico';
+	import CalculatorIcon from '@lucide/svelte/icons/calculator';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
+	import MenuIcon from '@lucide/svelte/icons/menu';
+	import UmbrellaIcon from '@lucide/svelte/icons/umbrella';
+	import ImagePlusIcon from '@lucide/svelte/icons/image-plus';
+	import FoldersIcon from '@lucide/svelte/icons/folders';
+	import SearchIcon from '@lucide/svelte/icons/search';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import mascot from '$lib/assets/mascot.png';
+	import { damageView, statNames, exampleBuild, compactDamage } from '$lib/calculator/damage-view.js';
+	import DamageReport from '$lib/components/damage-report.svelte';
+	import ChangeGem from '$lib/components/change-gem.svelte';
 	import { onMount, tick } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { JazzSvelteProvider } from 'jazz-tools/svelte';
 	import { RecoveryPhrase } from 'jazz-tools/passphrase';
+	import SwordsIcon from '@lucide/svelte/icons/swords';
+	import Share2Icon from '@lucide/svelte/icons/share-2';
+	import CrownIcon from '@lucide/svelte/icons/crown';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import InfoIcon from '@lucide/svelte/icons/info';
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
 	import AlertTriangleIcon from '@lucide/svelte/icons/triangle-alert';
 	import BadgePercentIcon from '@lucide/svelte/icons/badge-percent';
-	import BarChart3Icon from '@lucide/svelte/icons/bar-chart-3';
 	import CheckIcon from '@lucide/svelte/icons/check';
-	import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
 	import CopyIcon from '@lucide/svelte/icons/copy';
-	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import GitForkIcon from '@lucide/svelte/icons/git-fork';
-	import ImageUpIcon from '@lucide/svelte/icons/image-up';
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
-	import LockIcon from '@lucide/svelte/icons/lock';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
-	import PanelRightOpenIcon from '@lucide/svelte/icons/panel-right-open';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import ScaleIcon from '@lucide/svelte/icons/scale';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
-	import SparklesIcon from '@lucide/svelte/icons/sparkles';
 	import TargetIcon from '@lucide/svelte/icons/target';
 	import UsersIcon from '@lucide/svelte/icons/users';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { getClassArt } from '$lib/calculator/class-art.js';
-	import { isDisplayedTie } from '$lib/calculator/comparison.js';
-	import {
-		buildComparisonDeltas,
-		buildComparisonMatrixRows,
-		COMPARISON_METRICS,
-		formatDisplayIncrease,
-		formatMetricIncreases,
-		rankComparisonPanels,
-		summarizeChangeComparison,
-		type ChangeSummary,
-		type ComparisonPanelInput,
-		type ComparisonSide
-	} from '$lib/calculator/comparison-view.js';
+	import { formatDisplayIncrease, type ComparisonSide } from '$lib/calculator/comparison-view.js';
 	import {
 		buildWorkbenchCellImpacts,
 		buildWorkbenchImpactRows,
 		cellImpactId,
 		cleanNumericText,
-		comparisonDeltaScale,
 		INPUT_EPSILON,
+		isNonZeroValue,
 		panelHasEnteredValues,
 		panelHasMeaningfulChanges,
 		type WorkbenchCellImpact,
@@ -73,14 +73,9 @@
 	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 	import * as Command from '$lib/components/ui/command/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
-	import {
-		NativeSelect,
-		NativeSelectOption
-	} from '$lib/components/ui/native-select/index.js';
 	import * as Popover from '$lib/components/ui/popover/index.js';
 	import * as Sheet from '$lib/components/ui/sheet/index.js';
 	import { Slider } from '$lib/components/ui/slider/index.js';
@@ -99,8 +94,10 @@
 		RecoveredLiveShareSummary,
 		RecoveredLiveSharesStatus
 	} from '$lib/components/builds-sharing.js';
-	import ClassArtRail from '$lib/components/class-art-rail.svelte';
-	import CombatPowerPanel from '$lib/components/combat-power-panel.svelte';
+	import ClassPortrait from '$lib/components/class-portrait.svelte';
+	import BuffsSheet from '$lib/components/buffs-sheet.svelte';
+	import * as Field from '$lib/components/ui/field/index.js';
+	import { Separator } from '$lib/components/ui/separator/index.js';
 	import ScreenshotImportSheet from '$lib/components/screenshot-import-sheet.svelte';
 	import ThemeToggle from '$lib/components/theme-toggle.svelte';
 	import { getJazzAuthContext } from '$lib/jazz-auth-context.js';
@@ -114,6 +111,7 @@
 		loadLocalBuildLibrary,
 		mergeLocalBuildBackup,
 		LOCAL_BUILD_LIBRARY_KEY,
+		MAX_LOCAL_BUILD_NAME_LENGTH,
 		parseLegacyCalculatorStateBackup,
 		parseLocalBuildLibrary,
 		renameLocalBuild,
@@ -162,26 +160,20 @@
 	import {
 		applyClassPreset,
 		applyQuickPreset,
-		buffs,
 		calculateDashboard,
 		calculateEquivalenceTables,
 		CLASS_PRESETS,
 		clearUiStats,
 		createDefaultState,
-		formatBuffStats,
 		matchClassPreset,
 		normalizeState,
 		numericStatsToUi,
 		PERCENTLESS_STATS,
 		QUICK_FACTOR_PRESETS,
 		serializeState,
-		signedTone,
 		STAT_KEYS,
 		STAT_LABELS,
 		TARGETS,
-		toggleBuffTier,
-		setChoiceBuff,
-		setSingleBuff,
 		type CalculatorState,
 		type EnemyType,
 		type SelectedBuffs,
@@ -201,33 +193,74 @@
 
 	const STAT_GROUPS = [
 		{
-			label: 'Core',
+			label: 'Core stats',
 			keys: ['strength', 'attack', 'critical', 'minimum', 'maximum', 'static']
 		},
 		{
-			label: 'Enemy',
+			label: 'Enemy damage',
 			keys: ['normalAdded', 'bossAdded', 'normalAmp', 'bossAmp']
 		},
 		{
-			label: 'Route',
+			label: 'Modifiers',
 			keys: ['ratio', 'back', 'melee', 'abnormal']
 		}
 	] satisfies Array<{ label: string; keys: StatKey[] }>;
 
 	type WorkbenchInputState = {
-		cleaned: string;
 		displayValue: string;
 		draftValue: string;
 		filled: boolean;
 		focused: boolean;
 		hasContent: boolean;
 		invalid: boolean;
-		numericValue: number;
 		showDisplayOverlay: boolean;
 		showPercentSuffix: boolean;
 	};
 
 	let calculator: CalculatorState = $state(createDefaultState());
+	let resetOpen = $state(false);
+	let actionsOpen = $state(false);
+	let presetsOpen = $state(false);
+	let editingTitle = $state(false);
+	let newTitle = $state('');
+	const panels = $derived([
+		{ id: 'base', label: 'Base', stats: calculator.stats },
+		{ id: 'a', label: 'Change A', stats: calculator.statsA },
+		{ id: 'b', label: 'Change B', stats: calculator.statsB }
+	] as const);
+	const factors = [
+		{ key: 'fF', label: 'Final %', id: 'ff', target: 'final-factor' },
+		{ key: 'sF', label: 'Stats %', id: 'sf', target: 'stats-factor' },
+		{ key: 'aF', label: 'Skill', id: 'af', target: 'skill-factor' }
+	] as const;
+
+	const equivalentFormatter = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	function equivalentValue(value: string) {
+		if (value === 'N/A') return '—';
+		return Number.isFinite(Number(value)) ? equivalentFormatter.format(Number(value)) : value;
+	}
+
+	function openBuilds(tab: BuildsSharingTab) {
+		buildsSharingTab = tab;
+		buildsSharingOpen = true;
+	}
+
+	async function startRename() {
+		newTitle = displayedBuildTitle;
+		editingTitle = true;
+		await tick();
+		document.querySelector<HTMLInputElement>('#build-name')?.select();
+	}
+
+	async function finishRename(save = true) {
+		if (save && workspaceMode === 'device' && newTitle.trim()) {
+			renameDeviceBuild(localLibrary.activeBuildId, newTitle);
+		}
+		editingTitle = false;
+		await tick();
+		document.getElementById('build-actions')?.focus();
+	}
+
 	let hydrated = $state(false);
 	let classPresetOpen = $state(false);
 	let classPresetTrigger: HTMLButtonElement | null = null;
@@ -275,18 +308,20 @@
 	let activeCollaborationRoom = '';
 	let initialWorkspaceLocationHandled = false;
 	let workbenchApplyNotice = $state('');
+	let undoColumn = $state.raw<{ side: ComparisonSide; previous: UiStats; applied: string } | null>(null);
+	const canUndoColumn = $derived(undoColumn && workspaceMode === 'device' &&
+		undoColumn.applied === JSON.stringify(undoColumn.side === 'a' ? calculator.statsA : calculator.statsB));
 	let workbenchApplyNoticeTimeout: number | null = null;
 	let pendingGearImports = $state<GearComparisonCandidate[]>([]);
-	let buffQuery = $state('');
 	let equivalenceTab = $state('damage');
-	let mobileStatsTab = $state('base');
 	let focusedStatInput = $state('');
 	let collaborationTarget = $state<CollaborationTarget | null>(null);
 	let collaborationParticipants = $state.raw<CollaborationParticipant[]>([]);
 	let collaborationPopoverOpen = $state(false);
 	let draftStatInputs = $state.raw<Record<string, string>>({});
 	let equivalenceValues = $state({ perc: 1, critical: 10 });
-	const visiblePrimaryVerdicts = new SvelteSet<Element>();
+	let outputVisible = $state(true);
+
 	const jazzAuth = getJazzAuthContext();
 
 	$effect(() => {
@@ -445,70 +480,113 @@
 	const report = $derived(calculateDashboard(calculator));
 	const activeClassPreset = $derived(matchClassPreset(calculator.settings));
 	const selectedClassPreset = $derived(calculator.selectedClassPreset ?? activeClassPreset ?? null);
-	const selectedClassArt = $derived(getClassArt(selectedClassPreset));
+	const selectedClassArt = $derived(getClassArt(selectedClassPreset ?? 'Rainia'));
 	const classPresetCustomized = $derived(
 		Boolean(calculator.selectedClassPreset) && activeClassPreset !== calculator.selectedClassPreset
 	);
 	const buffedUiStats = $derived(numericStatsToUi(report.buffedStats));
-	const equivalence = $derived(calculateEquivalenceTables(calculator, equivalenceValues));
 	const activeBuffCount = $derived(countActiveBuffs(calculator.selectedBuffs));
 	const buffDeltaRows = $derived(
 		STAT_KEYS.map((key) => ({
 			key,
-			label: STAT_LABELS[key],
 			flat: report.buffStats[key][0],
 			percent: report.buffStats[key][1]
 		})).filter((row) => row.flat !== 0 || row.percent !== 0)
 	);
-	const comparisonPanels = $derived(rankComparisonPanels([
-		{
-			id: 'a',
-			label: 'Changes A',
-			shortLabel: 'A',
-			buffedDamage: report.formatted.buffedA,
-			buffedIncrease: formatMetricIncreases(report.raw.buffedIncreaseA),
-			rawBuffedIncrease: report.raw.buffedIncreaseA,
-			rawIncrease: report.raw.buffedIncreaseA.avg,
-			rawDamage: report.raw.buffedA.avg
-		},
-		{
-			id: 'b',
-			label: 'Changes B',
-			shortLabel: 'B',
-			buffedDamage: report.formatted.buffedB,
-			buffedIncrease: formatMetricIncreases(report.raw.buffedIncreaseB),
-			rawBuffedIncrease: report.raw.buffedIncreaseB,
-			rawIncrease: report.raw.buffedIncreaseB.avg,
-			rawDamage: report.raw.buffedB.avg
+	const changedA = $derived(panelHasMeaningfulChanges(calculator.statsA));
+	const changedB = $derived(panelHasMeaningfulChanges(calculator.statsB));
+	let comparisonOnly = $state(false);
+	let searchOpen = $state(false);
+	let search = $state('');
+	let collapsed = $state<string[]>([]);
+	let titleOpen = $state(false);
+	let combatOpen = $state(false);
+	let preferencesOpen = $state(false);
+	let resultOpen = $state(false);
+	let buffed = $state(true);
+	let compact = $state(false);
+	let tipsOpen = $state(false);
+
+	const results = $derived(damageView(report, buffed, changedA || changedB));
+	const equivalence = $derived(calculateEquivalenceTables(calculator, equivalenceValues, buffed));
+	const classVariant = $derived(selectedClassPreset?.match(/\(([^)]+)\)$/)?.[1]);
+	const statLabels = $derived(statNames(selectedClassPreset ? selectedClassArt.label : undefined));
+	const editedKeys = $derived(STAT_KEYS.filter((key) =>
+		[...calculator.statsA[key], ...calculator.statsB[key]].some((value) => value.trim() !== '')
+	));
+	const query = $derived(search.trim().toLowerCase());
+	const groups = $derived(STAT_GROUPS.map(group => ({
+		...group,
+		keys: group.keys.filter(key =>
+			(searchOpen || !comparisonOnly || editedKeys.includes(key) || focusedStatInput.includes(`-${key}-`)) &&
+			`${statLabels[key]} ${STAT_LABELS[key]} ${group.label}`.toLowerCase().includes(query)
+		)
+	})).filter(group => group.keys.length > 0));
+
+	function resetFilters() {
+		comparisonOnly = false;
+		search = '';
+		searchOpen = false;
+		collapsed = [];
+	}
+
+	async function toggleSearch() {
+		searchOpen = !searchOpen;
+		if (!searchOpen) search = '';
+		await tick();
+		document.getElementById(searchOpen ? 'stat-search' : 'toggle-search')?.focus();
+	}
+
+	function setDensity(dense: boolean) {
+		compact = dense;
+		try {
+			window.localStorage.setItem('ltdc:density', dense ? 'compact' : 'regular');
+		} catch {
+			// The preference still works in this tab if storage is unavailable.
 		}
-	] satisfies ComparisonPanelInput[]));
-	const hasMeaningfulComparison = $derived(
-		panelHasMeaningfulChanges(calculator.statsA) || panelHasMeaningfulChanges(calculator.statsB)
-	);
-	const changeSummary = $derived(
-		hasMeaningfulComparison ? summarizeChangeComparison(comparisonPanels) : undefined
-	);
-	const showStickyVerdict = $derived(Boolean(changeSummary) && visiblePrimaryVerdicts.size === 0);
-	const comparisonMatrixRows = $derived(
-		hasMeaningfulComparison ? buildComparisonMatrixRows(comparisonPanels) : []
-	);
-	const comparisonDeltas = $derived(
-		hasMeaningfulComparison ? buildComparisonDeltas(comparisonPanels) : []
-	);
-	const comparisonDeltaScaleMax = $derived(comparisonDeltaScale(comparisonDeltas));
-	const workbenchImpactRows = $derived(buildWorkbenchImpactRows(calculator));
+	}
+
+	function loadExample() {
+		titleOpen = false;
+		const library = addLocalBuild(localLibrary, { name: 'Rain check', state: exampleBuild() });
+		persistLocalLibrary(library);
+		openLocalBuild(library.activeBuildId);
+		buffed = true;
+	}
+
+	function copyCurrent() {
+		if (workspaceMode !== 'device') return forkCurrentToDrafts();
+		duplicateDeviceBuild(localLibrary.activeBuildId);
+		showWorkbenchApplyNotice('You’re editing a separate copy.');
+	}
+
+	const shortcuts = [
+		['Find a stat', '/'],
+		['Move down', 'Enter'],
+		['Move up', 'Shift + Enter'],
+		['Next field', 'Tab'],
+		['Previous field', 'Shift + Tab']
+	];
+
+	function openSearchShortcut(event: KeyboardEvent) {
+		if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable], [role="dialog"], [role="alertdialog"]')) return;
+		event.preventDefault();
+		if (!searchOpen) void toggleSearch();
+		else document.getElementById('stat-search')?.focus();
+	}
+
+	const workbenchImpactRows = $derived(buildWorkbenchImpactRows(calculator, buffed));
 	const workbenchImpactByKey = $derived(
 		Object.fromEntries(workbenchImpactRows.map((row) => [row.key, row])) as Record<StatKey, WorkbenchImpactRow>
 	);
-	const workbenchImpactScaleMax = $derived(comparisonDeltaScale(workbenchImpactRows));
-	const workbenchCellImpacts = $derived(buildWorkbenchCellImpacts(calculator));
+	const workbenchCellImpacts = $derived(buildWorkbenchCellImpacts(calculator, buffed));
 	const workbenchCellImpactById = $derived(
 		Object.fromEntries(workbenchCellImpacts.map((impact) => [impact.id, impact])) as Record<
 			string,
 			WorkbenchCellImpact | undefined
 		>
 	);
-	const workbenchCellImpactScaleMax = $derived(comparisonDeltaScale(workbenchCellImpacts));
 	const hasAChanges = $derived(panelHasEnteredValues(calculator.statsA));
 	const hasBChanges = $derived(panelHasEnteredValues(calculator.statsB));
 	const pendingGearImport = $derived(pendingGearImports[0]);
@@ -520,6 +598,11 @@
 	});
 
 	onMount(() => {
+		try {
+			compact = window.localStorage.getItem('ltdc:density') === 'compact';
+		} catch {
+			// Use regular height when storage is unavailable.
+		}
 		if (window.sessionStorage.getItem(RECOVERY_CONTINUATION_KEY)) {
 			window.sessionStorage.removeItem(RECOVERY_CONTINUATION_KEY);
 			buildsSharingTab = 'backup';
@@ -674,6 +757,9 @@
 	}
 
 	function setCalculatorState(state: CalculatorState) {
+		resetFilters();
+		editingTitle = false;
+		clearWorkbenchApplyNotice();
 		calculator = normalizeState(state);
 		lastLocalStateJson = serializeState(calculator);
 		lastLocalAutosaveAttemptJson = lastLocalStateJson;
@@ -722,14 +808,32 @@
 		return Object.fromEntries(STAT_KEYS.map((key) => [key, [stats[key][0], stats[key][1]]])) as UiStats;
 	}
 
-	function copyPanelToPanel(sourcePanelId: ComparisonSide, targetPanelId: ComparisonSide) {
-		const source = sourcePanelId === 'a' ? calculator.statsA : calculator.statsB;
-		if (targetPanelId === 'a') calculator.statsA = cloneUiStats(source);
-		if (targetPanelId === 'b') calculator.statsB = cloneUiStats(source);
-		clearDraftsForPanel(targetPanelId);
+	function replaceColumn(side: ComparisonSide, source?: ComparisonSide) {
+		actionsOpen = false;
+		const previous = side === 'a' ? calculator.statsA : calculator.statsB;
+		const next = source ? cloneUiStats(source === 'a' ? calculator.statsA : calculator.statsB) : clearUiStats();
+		if (side === 'a') calculator.statsA = next;
+		else calculator.statsB = next;
+		clearDraftsForPanel(side);
+		resetFilters();
+		showWorkbenchApplyNotice(source
+			? `Copied ${source.toUpperCase()} to ${side.toUpperCase()}.`
+			: `Cleared Change ${side.toUpperCase()}.`);
+		if (workspaceMode === 'device' && panelHasEnteredValues(previous)) {
+			undoColumn = { side, previous, applied: JSON.stringify(next) };
+		}
+	}
+
+	function undoColumnChange() {
+		if (!undoColumn || !canUndoColumn) return;
+		if (undoColumn.side === 'a') calculator.statsA = undoColumn.previous;
+		else calculator.statsB = undoColumn.previous;
+		clearDraftsForPanel(undoColumn.side);
+		clearWorkbenchApplyNotice();
 	}
 
 	function swapPanels() {
+		clearWorkbenchApplyNotice();
 		const nextA = cloneUiStats(calculator.statsB);
 		const nextB = cloneUiStats(calculator.statsA);
 		calculator.statsA = nextA;
@@ -738,18 +842,10 @@
 		clearDraftsForPanel('b');
 	}
 
-	function clearPanel(panelId: 'a' | 'b') {
-		const stats = panelId === 'a' ? calculator.statsA : calculator.statsB;
-		const blankStats = clearUiStats();
-		for (const key of STAT_KEYS) {
-			stats[key][0] = blankStats[key][0];
-			stats[key][1] = blankStats[key][1];
-		}
-		clearDraftsForPanel(panelId);
-	}
-
 	function resetAll() {
+		resetOpen = false;
 		if (readOnlyWorkspace) return;
+		resetFilters();
 		calculator = createDefaultState();
 		clearWorkbenchApplyNotice();
 		showWorkbenchApplyNotice('Current build reset.');
@@ -759,16 +855,10 @@
 	async function selectClassPreset(presetName: string) {
 		calculator.settings = applyClassPreset(calculator.settings, presetName);
 		calculator.selectedClassPreset = presetName;
-		classPresetStatus = `${presetName} preset applied. Character artwork updated.`;
+		classPresetStatus = `${presetName} preset applied.`;
 		classPresetOpen = false;
 		await tick();
 		classPresetTrigger?.focus();
-	}
-
-	async function openClassPresetPicker() {
-		document.getElementById('class-preset')?.scrollIntoView({ block: 'center' });
-		await tick();
-		classPresetOpen = true;
 	}
 
 	function updateSlider(key: 'summonWeight' | 'backWeight' | 'minWeight' | 'bossWeight', value: number) {
@@ -1432,13 +1522,13 @@
 		});
 		persistLocalLibrary(nextLibrary);
 		openLocalBuild(nextLibrary.activeBuildId);
-		buildsSharingOpen = true;
-		showWorkbenchApplyNotice('Forked to this device.');
+		openBuilds('drafts');
+		showWorkbenchApplyNotice('Saved a copy on this device.');
 	}
 
 	function openMyDrafts() {
 		openLocalBuild(localLibrary.activeBuildId);
-		buildsSharingOpen = true;
+		openBuilds('drafts');
 	}
 
 	function loadSharedConflictVersion() {
@@ -1652,23 +1742,27 @@
 	}
 
 	function applyScreenshotImportResult(nextStats: UiStats, notice: string) {
+		resetFilters();
 		calculator.stats = nextStats;
 		clearDraftsForPanel('base');
 		showWorkbenchApplyNotice(notice);
 	}
 
 	function showWorkbenchApplyNotice(message: string) {
+		undoColumn = null;
 		workbenchApplyNotice = message;
 		if (workbenchApplyNoticeTimeout !== null) {
 			window.clearTimeout(workbenchApplyNoticeTimeout);
 		}
 		workbenchApplyNoticeTimeout = window.setTimeout(() => {
 			workbenchApplyNotice = '';
+			undoColumn = null;
 			workbenchApplyNoticeTimeout = null;
 		}, 7000);
 	}
 
 	function clearWorkbenchApplyNotice() {
+		undoColumn = null;
 		workbenchApplyNotice = '';
 		if (workbenchApplyNoticeTimeout === null) return;
 		window.clearTimeout(workbenchApplyNoticeTimeout);
@@ -1713,6 +1807,7 @@
 	}
 
 	function applyGearComparisonCandidate(candidate: GearComparisonCandidate, target: ChangeTarget) {
+		resetFilters();
 		calculator = mergeGearComparisonCandidate(calculator, candidate, target);
 		clearDraftsForPanel(target);
 		const skipped = candidate.omitted.length;
@@ -1744,6 +1839,10 @@
 	}
 
 	function openBuffsSheet() {
+		if (readOnlyWorkspace) {
+			auditOpen = true;
+			return;
+		}
 		buffsOpen = true;
 		if (workspaceMode === 'live-edit') collaborationTarget = 'buffs';
 	}
@@ -1827,8 +1926,10 @@
 		if (!target || (workspaceMode === 'live-view' && target === 'buffs')) return;
 
 		collaborationPopoverOpen = false;
-		const panelId = collaborationTargetPanel(target);
-		if (panelId) mobileStatsTab = panelId;
+		if (collaborationTargetPanel(target)) resetFilters();
+		combatOpen = target === 'parameters' || (
+			target.startsWith('parameter:') && target !== 'parameter:target' && target !== 'parameter:class-preset'
+		);
 		if (target === 'buffs') buffsOpen = true;
 		else if (buffsOpen) buffsOpen = false;
 
@@ -1837,17 +1938,6 @@
 		if (!element) return;
 		const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 		element.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' });
-	}
-
-	function toneClass(value: string | undefined) {
-		const tone = signedTone(value ?? '');
-		const numericValue = tone === 'neutral' ? Number.NaN : Number((value ?? '').replace(/[^0-9.-]/g, ''));
-		if (Number.isFinite(numericValue) && numericValue === 0) return 'text-muted-foreground';
-		return tone === 'positive'
-			? 'text-positive'
-			: tone === 'negative'
-				? 'text-negative'
-				: 'text-muted-foreground';
 	}
 
 	function inputValue(event: Event) {
@@ -1870,22 +1960,9 @@
 		draftStatInputs = { ...draftStatInputs, [inputId]: value };
 	}
 
-	function clearDraftsByPrefixes(prefixes: string[]) {
-		const next = Object.fromEntries(
-			Object.entries(draftStatInputs).filter(([key]) => !prefixes.some((prefix) => key.startsWith(prefix)))
-		);
-		draftStatInputs = next;
-	}
-
 	function clearDraftsForPanel(panelId: WorkbenchPanelId) {
-		clearDraftsByPrefixes([`${panelId}-`, `mobile-${panelId}-`]);
-	}
-
-	function clearDraftsForStat(panelId: WorkbenchPanelId, key: StatKey, index: 0 | 1) {
-		const suffix = `${key}-${index === 0 ? 'flat' : 'percent'}`;
-		const blocked = new Set([`${panelId}-${suffix}`, `mobile-${panelId}-${suffix}`]);
 		draftStatInputs = Object.fromEntries(
-			Object.entries(draftStatInputs).filter(([draftKey]) => !blocked.has(draftKey))
+			Object.entries(draftStatInputs).filter(([key]) => !key.startsWith(`${panelId}-`))
 		);
 	}
 
@@ -1912,19 +1989,17 @@
 		const cleaned = cleanNumericText(value ?? '');
 		const numericValue = Number(cleaned);
 		const focused = focusedStatInput === inputId;
-		const invalid = cleaned !== '' && !Number.isFinite(numericValue);
+		const invalid = cleaned !== '' && !Number.isFinite(numericValue) && !(focused && ['-', '.', '-.'].includes(cleaned));
 
 		return {
-			cleaned,
 			displayValue: displayOverlayValue(value, panelId),
 			draftValue,
 			filled: Number.isFinite(numericValue) && Math.abs(numericValue) > INPUT_EPSILON,
 			focused,
 			hasContent: draftValue !== '' || cleaned !== '',
 			invalid,
-			numericValue: Number.isFinite(numericValue) ? numericValue : 0,
 			showDisplayOverlay: !focused && cleaned !== '' && !invalid,
-			showPercentSuffix: index === 1 && !focused
+			showPercentSuffix: index === 1
 		};
 	}
 
@@ -1940,7 +2015,7 @@
 
 	function clearStatValue(stats: UiStats, panelId: WorkbenchPanelId, key: StatKey, index: 0 | 1) {
 		stats[key][index] = '';
-		clearDraftsForStat(panelId, key, index);
+		setDraftStatInput(statInputId(panelId, key, index), '');
 	}
 
 	function handleStatPaste(
@@ -1987,69 +2062,19 @@
 		key: StatKey,
 		index: 0 | 1
 	) {
-		if (event.key !== 'Enter') return;
+		if (event.key === 'Escape') {
+			(event.currentTarget as HTMLInputElement).blur();
+			return;
+		}
+		if (event.isComposing || !['Enter', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
 		event.preventDefault();
-		moveStatFocus(panelId, key, index, event.shiftKey ? -1 : 1);
-	}
-
-	function panelCellClass(panelId: WorkbenchPanelId, state: WorkbenchInputState) {
-		const rowHighlight = 'group-hover/row:bg-muted/25 group-focus-within/row:bg-muted/30';
-		if (state.invalid) {
-			return `border-destructive/50 border-l-destructive/70 bg-destructive/10 ${rowHighlight}`;
-		}
-		if (state.focused) {
-			return `border-ring/50 bg-background shadow-[inset_0_0_0_1px_var(--ring)] ${rowHighlight}`;
-		}
-		if (panelId === 'a') {
-			return state.filled
-				? `border-l-chart-2 bg-chart-2/10 ${rowHighlight}`
-				: `border-l-chart-2/50 bg-background/35 ${rowHighlight}`;
-		}
-		if (panelId === 'b') {
-			return state.filled
-				? `border-l-chart-4 bg-chart-4/10 ${rowHighlight}`
-				: `border-l-chart-4/50 bg-background/35 ${rowHighlight}`;
-		}
-		return state.filled ? `bg-background/75 ${rowHighlight}` : `bg-background/35 ${rowHighlight}`;
-	}
-
-	function lockedCellClass(panelId: WorkbenchPanelId) {
-		const rail =
-			panelId === 'a'
-				? 'border-l-chart-2/25'
-				: panelId === 'b'
-					? 'border-l-chart-4/25'
-					: 'border-l-border/70';
-		return `${rail} bg-muted/10 group-hover/row:bg-muted/20 group-focus-within/row:bg-muted/25`;
-	}
-
-	function inputToneClass(panelId: WorkbenchPanelId, state: WorkbenchInputState) {
-		if (state.invalid) return 'text-destructive';
-		if (!state.filled) return 'text-muted-foreground/75';
-		if (panelId === 'a') return 'text-comparison-a-foreground';
-		if (panelId === 'b') return 'text-comparison-b-foreground';
-		return 'text-foreground';
-	}
-
-	function cellImpactRailClass(panelId: WorkbenchPanelId, value: number) {
-		if (!Number.isFinite(value) || isDisplayedTie(value)) return 'bg-muted-foreground/45';
-		if (value < 0) return 'bg-destructive';
-		return panelId === 'b' ? 'bg-chart-4' : 'bg-chart-2';
-	}
-
-	function cellImpactRailStyle(value: number) {
-		if (!Number.isFinite(value) || isDisplayedTie(value)) return 'width: 0%;';
-		const width = Math.max(6, Math.min(100, (Math.abs(value) / workbenchCellImpactScaleMax) * 100)).toFixed(2);
-		return `width: ${width}%;`;
+		const backwards = event.key === 'ArrowUp' || (event.key === 'Enter' && event.shiftKey);
+		moveStatFocus(panelId, key, index, backwards ? -1 : 1);
 	}
 
 	function cellImpactFor(panelId: WorkbenchPanelId, key: StatKey, index: 0 | 1) {
 		if (panelId === 'base') return undefined;
 		return workbenchCellImpactById[cellImpactId(panelId, key, index)];
-	}
-
-	function activeTone(value: string | undefined) {
-		return `font-semibold tabular-nums ${toneClass(value)}`;
 	}
 
 	function formatPercent(value: number) {
@@ -2068,65 +2093,21 @@
 		return parts.join(' / ');
 	}
 
-	function metricCellClass(side: ComparisonSide, isWinner: boolean) {
-		if (!isWinner) return 'border-border/70 bg-muted/35';
-		return side === 'a'
-			? 'border-chart-2/60 bg-chart-2/10'
-			: 'border-chart-4/60 bg-chart-4/10';
-	}
-
-	function verdictBandClass(outcome: ChangeSummary['outcome']) {
-		if (outcome === 'a') return 'verdict-band border-chart-2/50 bg-chart-2/10';
-		if (outcome === 'b') return 'verdict-band border-chart-4/50 bg-chart-4/10';
-		return 'verdict-band border-border/80 bg-muted/35';
-	}
-
-	function verdictBadgeClass(outcome: ChangeSummary['outcome']) {
-		if (outcome === 'a') return 'border-chart-2/60 bg-chart-2/10';
-		if (outcome === 'b') return 'border-chart-4/60 bg-chart-4/10';
-		return 'border-border/80 bg-muted/60';
-	}
-
-	function verdictLabelClass(outcome: ChangeSummary['outcome']) {
-		if (outcome === 'a') return 'text-comparison-a-foreground';
-		if (outcome === 'b') return 'text-comparison-b-foreground';
-		return 'text-foreground';
-	}
-
-	function deltaToneClass(value: number) {
-		if (!Number.isFinite(value) || isDisplayedTie(value)) return 'text-muted-foreground';
-		return value > 0 ? 'text-comparison-a-foreground' : 'text-comparison-b-foreground';
-	}
-
-	function deltaBarClass(value: number) {
-		if (!Number.isFinite(value) || isDisplayedTie(value)) return 'bg-muted-foreground/50';
-		return value > 0 ? 'bg-chart-2' : 'bg-chart-4';
-	}
-
-	function deltaBarStyle(value: number, max: number) {
-		if (!Number.isFinite(value) || isDisplayedTie(value) || max <= 0) return 'left: 50%; width: 0%;';
-		const width = Math.min(50, (Math.abs(value) / max) * 50).toFixed(2);
-		return value > 0 ? `left: 50%; width: ${width}%;` : `right: 50%; width: ${width}%;`;
-	}
-
-	const observePrimaryVerdict: Attachment<HTMLElement> = (node) => {
-		const observer = new IntersectionObserver(
-			([entry]) => {
-				if (entry.isIntersecting) visiblePrimaryVerdicts.add(node);
-				else visiblePrimaryVerdicts.delete(node);
-			},
-			{ threshold: 0.01 }
-		);
-
-		observer.observe(node);
-		return () => {
-			visiblePrimaryVerdicts.delete(node);
-			observer.disconnect();
+	function observeResult(update: (visible: boolean) => void): Attachment<HTMLElement> {
+		return (node) => {
+			const observer = new IntersectionObserver(
+				([entry]) => update(entry.intersectionRatio >= 0.5),
+				{ rootMargin: '-70px 0px 0px', threshold: 0.5 }
+			);
+			observer.observe(node);
+			return () => observer.disconnect();
 		};
-	};
+	}
+
+	const observeOutput = observeResult((visible) => (outputVisible = visible));
 
 	function scrollToSection(id: string) {
-		document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
 	}
 
 	function countActiveBuffs(selectedBuffs: SelectedBuffs) {
@@ -2143,26 +2124,9 @@
 		return count;
 	}
 
-	function queryMatches(...parts: string[]) {
-		const query = buffQuery.trim().toLowerCase();
-		if (!query) return true;
-		return parts.some((part) => part.toLowerCase().includes(query));
-	}
-
-	function buffMatches(tierName: string, buffName: string, stats: Partial<Record<StatKey, [number, number]>>) {
-		return queryMatches(tierName, buffName, formatBuffStats(stats));
-	}
-
-	function groupMatches(
-		tierName: string,
-		groupName: string,
-		group: Record<string, Partial<Record<StatKey, [number, number]>>>
-	) {
-		return queryMatches(tierName, groupName, ...Object.keys(group), ...Object.values(group).map(formatBuffStats));
-	}
 </script>
 
-<svelte:window ononline={handleOnline} onoffline={handleOffline} />
+<svelte:window onkeydown={openSearchShortcut} ononline={handleOnline} onoffline={handleOffline} />
 <svelte:document
 	onvisibilitychange={handleVisibilityChange}
 	onfocusin={handleCollaborationInteraction}
@@ -2173,7 +2137,7 @@
 	<title>LaTale Damage Calculator</title>
 	<meta
 		name="description"
-		content="Personal LaTale damage calculator for stat, buff, and equivalence comparisons."
+		content="Compare LaTale builds, calculate damage against normal enemies and bosses, and see how buffs change your stats."
 	/>
 	{#if workspaceMode !== 'device'}
 		<meta name="robots" content="noindex,nofollow" />
@@ -2297,7 +2261,7 @@
 {/if}
 
 {#if workspaceMode !== 'device' && sharedWorkspaceReady}
-	<div class="fixed inset-x-3 bottom-3 z-50 mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-xl border bg-popover/95 p-2.5 text-popover-foreground shadow-xl backdrop-blur">
+	<div class="shared-tools fixed inset-x-3 bottom-3 z-50 mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-xl border bg-popover/95 p-2.5 text-popover-foreground shadow-xl backdrop-blur">
 		<Badge variant={workspaceMode === 'live-edit' ? 'secondary' : 'outline'}>
 			{sharingStatus.label}
 		</Badge>
@@ -2352,12 +2316,12 @@
 		{#if canForkSharedWorkspace}
 			<Button size="sm" onclick={forkCurrentToDrafts}>
 				<GitForkIcon data-icon="inline-start" />
-				Fork to my drafts
+				Save a copy
 			</Button>
 		{/if}
 		<Button size="sm" variant="outline" onclick={openMyDrafts}>Open my drafts</Button>
 		{#if workspaceMode === 'live-edit'}
-			<Button size="sm" variant="ghost" onclick={() => (buildsSharingOpen = true)}>Share controls</Button>
+			<Button size="sm" variant="ghost" onclick={() => openBuilds('share')}>Share controls</Button>
 		{/if}
 	</div>
 {/if}
@@ -2370,753 +2334,471 @@
 			<Alert.Description>{sharingError}</Alert.Description>
 			<div class="col-span-full mt-3 flex flex-wrap gap-2">
 				<Button size="sm" variant="outline" onclick={loadSharedConflictVersion}>Load shared version</Button>
-				<Button size="sm" onclick={forkCurrentToDrafts}>Fork my edits</Button>
+				<Button size="sm" onclick={forkCurrentToDrafts}>Save my edits as a copy</Button>
 			</div>
 		</Alert.Root>
 	</div>
 {/if}
 
 {#if !snapshotFrozenOnly}
-<main
-	id="calculator-workspace"
-	class="adventure-shell min-h-dvh text-foreground"
-	inert={readOnlyWorkspace}
->
-	<ClassArtRail
-		art={selectedClassArt}
-		selectedPreset={selectedClassPreset}
-		customized={classPresetCustomized}
-		announcement={classPresetStatus}
-		onChoose={openClassPresetPicker}
-	/>
-
-	<div class="calculator-stage min-w-0">
-	<header class="fantasy-header sticky top-0 z-30 border-b">
-		<div class="mx-auto flex max-w-[1760px] flex-col gap-3 px-4 py-3 lg:px-6 lg:py-3.5">
-			<div class="flex flex-wrap items-center justify-between gap-3">
-				<div class="flex min-w-0 items-center gap-3">
-					<img src={favicon} alt="" class="brand-emblem size-11 shrink-0 rounded-xl object-contain" />
-					<div class="min-w-0">
-						<div class="brand-kicker">Adventurer's field guide</div>
-						<h1 class="brand-title mt-1 truncate text-lg sm:text-xl">LaTale Damage Calculator</h1>
-						<div class="brand-meta mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-							<span class="max-w-48 truncate font-medium text-foreground">{displayedBuildTitle}</span>
-							<span>{sharingStatus.label}</span>
-							<span>{TARGETS[report.settings.target].label}</span>
-							<span>Boss {formatPercent(report.settings.bossWeight)}</span>
-							<span>Buffs {activeBuffCount}</span>
-						</div>
-					</div>
-				</div>
-
-				<Tooltip.Provider delayDuration={120}>
-					<div class="header-actions flex flex-wrap items-center justify-end gap-2">
-						<Badge variant="secondary" class="status-chip status-chip-base">
-							<TargetIcon data-icon="inline-start" />
-							{report.formatted.base.avg}
-						</Badge>
-						<Badge class="status-chip status-chip-gain">
-							<SparklesIcon data-icon="inline-start" />
-							{formatDisplayIncrease(report.raw.buffIncrease.avg)}
-						</Badge>
-						{#if showStickyVerdict && changeSummary}
-							<Badge variant="outline" class={`status-chip ${verdictBadgeClass(changeSummary.outcome)}`}>
-								{changeSummary.stickyLabel}
-							</Badge>
-						{/if}
-
-						<ThemeToggle />
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="outline"
-										size="icon"
-										aria-label="Buffs"
-										onclick={openBuffsSheet}
-									>
-										<SparklesIcon />
-									</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom" sideOffset={6}>Buffs</Tooltip.Content>
-						</Tooltip.Root>
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="outline"
-										size="icon"
-										aria-label="Equivalence"
-										onclick={() => scrollToSection('equivalence')}
-									>
-										<ScaleIcon />
-									</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom" sideOffset={6}>Equivalence</Tooltip.Content>
-						</Tooltip.Root>
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="outline"
-										size="icon"
-										aria-label="Builds and sharing"
-										onclick={() => (buildsSharingOpen = true)}
-									>
-										<DatabaseIcon />
-									</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom" sideOffset={6}>Builds &amp; sharing</Tooltip.Content>
-						</Tooltip.Root>
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button {...props} variant="ghost" size="icon" aria-label="Reset all" onclick={resetAll}>
-										<RotateCcwIcon />
-									</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom" sideOffset={6}>Reset</Tooltip.Content>
-						</Tooltip.Root>
-					</div>
-				</Tooltip.Provider>
-			</div>
-		</div>
-	</header>
-
-	<section class="workspace-grid mx-auto grid max-w-[1760px] min-w-0 gap-4 px-4 py-5 lg:px-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-		<section
-			class="game-panel workbench-panel min-w-0 overflow-hidden border"
-			data-collaboration-target="workbench"
-		>
-			<div class="game-panel-header flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5">
-				<div class="flex min-w-0 flex-wrap items-center gap-2">
-					<BarChart3Icon class="size-4 text-primary" />
-					<h2 class="text-sm font-semibold">Stat Workbench</h2>
-					{@render collaborationPanelMarker('workbench')}
-					{#if workbenchApplyNotice}
-						<Badge variant="secondary" class="border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200">
-							<CheckIcon data-icon="inline-start" />
-							{workbenchApplyNotice}
-						</Badge>
-					{/if}
-				</div>
-				<Tooltip.Provider delayDuration={120}>
-					<div class="flex flex-wrap items-center gap-2">
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="outline"
-										size="icon-sm"
-										aria-label="Import screenshot"
-										onclick={() => (screenshotImportOpen = true)}
-									>
-										<ImageUpIcon />
-									</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom" sideOffset={6}>Import screenshot</Tooltip.Content>
-						</Tooltip.Root>
-						<div class="h-6 w-px bg-border/80"></div>
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="outline"
-										size="icon-sm"
-										aria-label="Copy A to B"
-										class="relative"
-										disabled={!hasAChanges}
-										onclick={() => copyPanelToPanel('a', 'b')}
-									>
-										<CopyIcon />
-										<span class="absolute -right-1 -top-1 grid size-4 place-items-center rounded-sm border border-chart-4/50 bg-card text-[9px] font-semibold text-comparison-b-foreground">
-											B
-										</span>
-									</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom" sideOffset={6}>Copy A to B</Tooltip.Content>
-						</Tooltip.Root>
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										variant="outline"
-										size="icon-sm"
-										aria-label="Swap A and B"
-										disabled={!hasAChanges && !hasBChanges}
-										onclick={swapPanels}
-									>
-										<ArrowLeftRightIcon />
-									</Button>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content side="bottom" sideOffset={6}>Swap A / B</Tooltip.Content>
-						</Tooltip.Root>
-						<div class="h-6 w-px bg-border/80"></div>
-						<Button
-							variant="outline"
-							size="sm"
-							aria-label="Clear A"
-							class="relative max-sm:w-8 max-sm:px-0"
-							disabled={!hasAChanges}
-							onclick={() => clearPanel('a')}
-						>
-							<EraserIcon data-icon="inline-start" />
-							<span class="max-sm:sr-only">Clear A</span>
-							<span class="absolute -right-1 -top-1 hidden size-4 place-items-center rounded-sm border border-chart-2/50 bg-card text-[9px] font-semibold text-comparison-a-foreground max-sm:grid">
-								A
-							</span>
-						</Button>
-						<Button
-							variant="outline"
-							size="sm"
-							aria-label="Clear B"
-							class="relative max-sm:w-8 max-sm:px-0"
-							disabled={!hasBChanges}
-							onclick={() => clearPanel('b')}
-						>
-							<EraserIcon data-icon="inline-start" />
-							<span class="max-sm:sr-only">Clear B</span>
-							<span class="absolute -right-1 -top-1 hidden size-4 place-items-center rounded-sm border border-chart-4/50 bg-card text-[9px] font-semibold text-comparison-b-foreground max-sm:grid">
-								B
-							</span>
-						</Button>
-					</div>
-				</Tooltip.Provider>
-			</div>
-
-			{#if changeSummary}
-				<div
-					{@attach observePrimaryVerdict}
-					class={`grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem] sm:items-center xl:hidden ${verdictBandClass(changeSummary.outcome)}`}
-				>
-					<div class="col-span-2 min-w-0 sm:col-span-1">
-						<div class="text-xs font-semibold">{changeSummary.label}</div>
-						<div class={`mt-0.5 truncate text-[11px] tabular-nums ${verdictLabelClass(changeSummary.outcome)}`}>
-							{changeSummary.detail}
-						</div>
-					</div>
-					<div class="min-w-0 border-l border-chart-2/50 pl-3">
-						<div class="text-[10px] font-semibold text-comparison-a-foreground">A weighted gain</div>
-						<div class={`${activeTone(formatDisplayIncrease(report.raw.buffedIncreaseA.avg))} mt-0.5 truncate text-xs`}>
-							{formatDisplayIncrease(report.raw.buffedIncreaseA.avg)}
-						</div>
-					</div>
-					<div class="min-w-0 border-l border-chart-4/50 pl-3">
-						<div class="text-[10px] font-semibold text-comparison-b-foreground">B weighted gain</div>
-						<div class={`${activeTone(formatDisplayIncrease(report.raw.buffedIncreaseB.avg))} mt-0.5 truncate text-xs`}>
-							{formatDisplayIncrease(report.raw.buffedIncreaseB.avg)}
-						</div>
-					</div>
-				</div>
-			{/if}
-
-			<div class="workbench-table workbench-mobile md:hidden">
-				<Tabs.Tabs bind:value={mobileStatsTab}>
-					<Tabs.List class="m-3 grid w-[calc(100%-1.5rem)] grid-cols-3">
-						<Tabs.Trigger value="base">Base {@render mobilePanelPresence('base')}</Tabs.Trigger>
-						<Tabs.Trigger value="a">A {@render mobilePanelPresence('a')}</Tabs.Trigger>
-						<Tabs.Trigger value="b">B {@render mobilePanelPresence('b')}</Tabs.Trigger>
-					</Tabs.List>
-					<Tabs.Content value="base">
-						{@render mobileStatsPanel('mobile-base', 'base', calculator.stats)}
-					</Tabs.Content>
-					<Tabs.Content value="a">
-						{@render mobileStatsPanel('mobile-a', 'a', calculator.statsA)}
-					</Tabs.Content>
-					<Tabs.Content value="b">
-						{@render mobileStatsPanel('mobile-b', 'b', calculator.statsB)}
-					</Tabs.Content>
-				</Tabs.Tabs>
-			</div>
-
-			<div class="workbench-table workbench-desktop hidden overflow-x-auto md:block">
-				<div class="min-w-[720px]">
-					<div
-						class="grid grid-cols-[8.5rem_repeat(4,minmax(4.5rem,1fr))_minmax(7rem,0.85fr)_repeat(2,minmax(4.5rem,1fr))] border-b border-border bg-muted/60 text-xs font-medium text-muted-foreground"
-					>
-						<div class="sticky left-0 z-20 row-span-2 flex items-center border-r border-border/70 bg-muted px-3 py-2">
-							Stat
-						</div>
-						<div class="col-span-2 border-r border-border/70 px-2 py-1.5 text-center">Base</div>
-						<div class="col-span-2 border-r border-chart-2/40 bg-chart-2/10 px-2 py-1.5 text-center text-comparison-a-foreground">
-							Change A
-						</div>
-						<div class="row-span-2 flex items-center justify-center border-r border-border/70 px-2 py-2 text-center">
-							Impact
-						</div>
-						<div class="col-span-2 bg-chart-4/10 px-2 py-1.5 text-center text-comparison-b-foreground">Change B</div>
-						<div class="border-r border-border/70 px-2 py-1.5 text-right">Flat</div>
-						<div class="border-r border-border/70 px-2 py-1.5 text-right">%</div>
-						<div class="border-r border-chart-2/40 px-2 py-1.5 text-right">Flat</div>
-						<div class="border-r border-chart-2/40 px-2 py-1.5 text-right">%</div>
-						<div class="border-r border-chart-4/40 px-2 py-1.5 text-right">Flat</div>
-						<div class="px-2 py-1.5 text-right">%</div>
-					</div>
-
-					{#each STAT_GROUPS as group (group.label)}
-						<div class="grid grid-cols-[8.5rem_repeat(4,minmax(4.5rem,1fr))_minmax(7rem,0.85fr)_repeat(2,minmax(4.5rem,1fr))]">
-							<div class="col-span-8 border-b border-border/80 bg-muted/35 px-3 py-2 text-[11px] font-semibold uppercase text-muted-foreground">
-								{group.label}
-							</div>
-							{#each group.keys as key (key)}
-								<div class="contents group/row">
-									<div class="sticky left-0 z-10 flex min-h-10 items-center border-b border-r border-border/70 bg-card/95 px-3 transition-colors group-hover/row:bg-muted/25 group-focus-within/row:bg-muted/30">
-										<Label
-											for={statInputId('base', key, 0)}
-											class="block min-w-0 truncate text-xs font-medium text-foreground/90"
-										>
-											{STAT_LABELS[key]}
-										</Label>
-									</div>
-									{@render statInput('base', 'base', calculator.stats, key, 0)}
-									{#if PERCENTLESS_STATS.has(key)}
-										{@render lockedPercentCell('base')}
-									{:else}
-										{@render statInput('base', 'base', calculator.stats, key, 1)}
-									{/if}
-									{@render statInput('a', 'a', calculator.statsA, key, 0)}
-									{#if PERCENTLESS_STATS.has(key)}
-										{@render lockedPercentCell('a')}
-									{:else}
-										{@render statInput('a', 'a', calculator.statsA, key, 1)}
-									{/if}
-									{@render workbenchImpactCell(workbenchImpactByKey[key])}
-									{@render statInput('b', 'b', calculator.statsB, key, 0)}
-									{#if PERCENTLESS_STATS.has(key)}
-										{@render lockedPercentCell('b')}
-									{:else}
-										{@render statInput('b', 'b', calculator.statsB, key, 1)}
-									{/if}
-								</div>
-							{/each}
-						</div>
-					{/each}
-				</div>
-			</div>
-		</section>
-
-		<aside class="grid min-w-0 gap-4 xl:self-start">
-			<section class="game-panel result-panel min-w-0 border">
-				<div class="game-panel-header flex items-center justify-between gap-2 border-b px-4 py-2.5">
-					<div class="flex items-center gap-2">
-						<GaugeIcon class="size-4 text-primary" />
-						<h2 class="text-sm font-semibold">Outcome</h2>
-					</div>
-					<Badge variant="outline">{report.formatted.base.avg}</Badge>
-				</div>
-				{#if changeSummary}
-					<div
-						{@attach observePrimaryVerdict}
-						class={`hidden border-b px-4 py-3 xl:block ${verdictBandClass(changeSummary.outcome)}`}
-					>
-						<div class="flex items-start justify-between gap-3">
-							<div class="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-								<ScaleIcon class={`size-3.5 shrink-0 ${verdictLabelClass(changeSummary.outcome)}`} />
-								<span class="truncate">{changeSummary.label}</span>
-							</div>
-							<span class={`${activeTone(changeSummary.value)} shrink-0 text-sm`}>
-								{changeSummary.value}
-							</span>
-						</div>
-						<div class={`mt-1 truncate text-[11px] tabular-nums ${verdictLabelClass(changeSummary.outcome)}`}>
-							{changeSummary.detail}
-						</div>
-					</div>
-				{/if}
-				<Tooltip.Provider delayDuration={120}>
-					<div class="result-body flex flex-col gap-4 p-4">
-						<div class="result-grid grid grid-cols-2">
-							{@render valueBlock('Normal', report.formatted.base.normal)}
-							{@render valueBlock('Boss', report.formatted.base.boss)}
-							{@render valueBlock('Buffed Normal', report.formatted.buffed.normal)}
-							{@render valueBlock('Buffed Boss', report.formatted.buffed.boss)}
-						</div>
-
-						{#if changeSummary}
-							<div class="space-y-2 border-t border-border/80 pt-4">
-								<div class="flex items-center justify-between gap-3">
-									<div class="text-xs font-semibold">A/B comparison</div>
-									<div class="text-[11px] text-muted-foreground">Buffed gain</div>
-								</div>
-								<div class="grid grid-cols-[1.75rem_repeat(3,minmax(0,1fr))] gap-1 sm:grid-cols-[2.25rem_repeat(3,minmax(0,1fr))] sm:gap-1.5">
-									<div></div>
-									{#each COMPARISON_METRICS as metric (metric.id)}
-										<div class="px-0.5 text-center text-[11px] font-medium text-muted-foreground">
-											{metric.label}
-										</div>
-									{/each}
-									{#each comparisonMatrixRows as row (row.id)}
-										<div class="grid place-items-center">
-											<Badge
-												variant="outline"
-												class={row.id === 'a'
-													? 'border-chart-2/50 bg-chart-2/10 px-1.5 text-foreground'
-													: 'border-chart-4/50 bg-chart-4/10 px-1.5 text-foreground'}
-											>
-												{row.label}
-											</Badge>
-										</div>
-										{#each row.metrics as cell (cell.id)}
-											<div
-												class={`min-w-0 rounded-md border px-1 py-1.5 text-center sm:px-2 ${metricCellClass(row.id, cell.isWinner)}`}
-											>
-												<div class={`${activeTone(cell.gain)} truncate text-[10px] leading-3 sm:text-xs sm:leading-4`}>
-													{cell.gain}
-												</div>
-												<div class="truncate text-[9px] leading-3 text-muted-foreground tabular-nums sm:text-[10px]">
-													{cell.damage}
-												</div>
-											</div>
-										{/each}
-									{/each}
-								</div>
-							</div>
-
-							<div class="space-y-2 border-t border-border/80 pt-4">
-								<div class="flex items-center justify-between gap-3">
-									<div class="text-xs font-semibold">A vs B delta</div>
-									<div class="flex items-center gap-1 text-[11px] text-muted-foreground">
-										<span>A - B</span>
-										<Tooltip.Root>
-											<Tooltip.Trigger>
-												{#snippet child({ props })}
-													<button
-														{...props}
-														type="button"
-														class="cursor-help border-b border-dotted border-current leading-none"
-													>
-														pp
-													</button>
-												{/snippet}
-											</Tooltip.Trigger>
-											<Tooltip.Content side="top" sideOffset={6}>Percentage points</Tooltip.Content>
-										</Tooltip.Root>
-									</div>
-								</div>
-								{#each comparisonDeltas as delta (delta.id)}
-									<div class="grid grid-cols-[3.25rem_minmax(0,1fr)_5.75rem] items-center gap-2 text-xs">
-										<span class="truncate text-muted-foreground">{delta.label}</span>
-										<div class="relative h-4 overflow-hidden rounded-sm bg-muted/70">
-											<div class="absolute left-1/2 top-0 h-full w-px bg-border"></div>
-											<div
-												class={`absolute top-1/2 h-2 -translate-y-1/2 rounded-sm ${deltaBarClass(delta.value)}`}
-												style={deltaBarStyle(delta.value, comparisonDeltaScaleMax)}
-											></div>
-										</div>
-										<span class={`${deltaToneClass(delta.value)} text-right font-medium tabular-nums`}>
-											{delta.valueLabel}
-										</span>
-									</div>
-								{/each}
-							</div>
-						{/if}
-					</div>
-				</Tooltip.Provider>
-			</section>
-
-			<CombatPowerPanel values={report.combatPower} />
-
-			<section
-				id="parameters"
-				class="game-panel settings-panel min-w-0 border"
-				data-collaboration-target="parameters"
-			>
-				<div class="game-panel-header flex items-center gap-2 border-b px-4 py-2.5">
-					<SlidersHorizontalIcon class="size-4 text-primary" />
-					<h2 class="text-sm font-semibold">Parameters</h2>
-					{@render collaborationPanelMarker('parameters')}
-				</div>
-				<div class="space-y-4 p-4">
-					<div
-						class="relative space-y-2"
-						data-collaboration-target={parameterCollaborationTarget('class-preset')}
-					>
-						{@render collaborationFieldMarker(parameterCollaborationTarget('class-preset'))}
-						<Label for="class-preset">Class preset</Label>
-						<Popover.Root bind:open={classPresetOpen}>
-							<Popover.Trigger>
-								{#snippet child({ props })}
-									<Button
-										{...props}
-										{@attach classPresetTriggerAttachment}
-										id="class-preset"
-										variant="outline"
-										role="combobox"
-										aria-expanded={classPresetOpen}
-										class="w-full justify-between px-3 font-normal"
-									>
-										<span class="truncate">{selectedClassPreset ?? 'Custom'}</span>
-										{#if classPresetCustomized}
-											<Badge variant="secondary" class="class-preset-tuned">Tuned</Badge>
-										{/if}
-										<ChevronsUpDownIcon class="ml-2 size-4 shrink-0 text-muted-foreground" />
-									</Button>
-								{/snippet}
-							</Popover.Trigger>
-							<Popover.Content
-								align="start"
-								sideOffset={6}
-								class="w-[var(--bits-popover-anchor-width)] max-w-[calc(100vw-2rem)] rounded-md p-0"
-								data-collaboration-target={parameterCollaborationTarget('class-preset')}
-							>
-								<Command.Root label="Class presets" class="rounded-md">
-									<Command.Input placeholder="Search class presets..." />
-									<Command.List class="max-h-64">
-										<Command.Empty>No class found.</Command.Empty>
-										<Command.Group heading="Available classes">
-											{#each Object.keys(CLASS_PRESETS) as preset (preset)}
-												<Command.Item
-													value={preset}
-													class="[&_.cn-command-item-indicator]:hidden"
-													data-selected-class={selectedClassPreset === preset ? '' : undefined}
-													onSelect={() => selectClassPreset(preset)}
-												>
-													<span class="min-w-0 flex-1 truncate">{preset}</span>
-													<CheckIcon
-														class={`ml-auto size-4 shrink-0 ${selectedClassPreset === preset ? 'opacity-100' : 'opacity-0'}`}
-													/>
-												</Command.Item>
-											{/each}
-										</Command.Group>
-									</Command.List>
-								</Command.Root>
-							</Popover.Content>
-						</Popover.Root>
-					</div>
-
-					<div class="grid grid-cols-2 gap-2">
-						<div
-							class="relative space-y-2"
-							data-collaboration-target={parameterCollaborationTarget('target')}
-						>
-							{@render collaborationFieldMarker(parameterCollaborationTarget('target'))}
-							<Label for="target">Target</Label>
-							<NativeSelect id="target" bind:value={calculator.settings.target} class="w-full">
-								{#each Object.entries(TARGETS) as [key, target] (key)}
-									<NativeSelectOption value={key}>{target.label}</NativeSelectOption>
-								{/each}
-							</NativeSelect>
-						</div>
-						<div
-							class="relative space-y-2"
-							data-collaboration-target={parameterCollaborationTarget('final-factor')}
-						>
-							{@render collaborationFieldMarker(parameterCollaborationTarget('final-factor'))}
-							<Label for="ff">Final %</Label>
-							<Input id="ff" type="number" bind:value={calculator.settings.fF} class="text-right tabular-nums" />
-						</div>
-						<div
-							class="relative space-y-2"
-							data-collaboration-target={parameterCollaborationTarget('stats-factor')}
-						>
-							{@render collaborationFieldMarker(parameterCollaborationTarget('stats-factor'))}
-							<Label for="sf">Stats %</Label>
-							<Input id="sf" type="number" bind:value={calculator.settings.sF} class="text-right tabular-nums" />
-						</div>
-						<div
-							class="relative space-y-2"
-							data-collaboration-target={parameterCollaborationTarget('skill-factor')}
-						>
-							{@render collaborationFieldMarker(parameterCollaborationTarget('skill-factor'))}
-							<Label for="af">Skill</Label>
-							<Input id="af" type="number" bind:value={calculator.settings.aF} class="text-right tabular-nums" />
-						</div>
-					</div>
-
-					<div class="grid grid-cols-2 gap-2">
-						{#each QUICK_FACTOR_PRESETS as preset (preset.label)}
-							<Button
-								variant="secondary"
-								size="sm"
-								class="justify-start"
-								onclick={() => (calculator.settings = applyQuickPreset(calculator.settings, preset))}
-							>
-								{preset.label}
-							</Button>
-						{/each}
-					</div>
-
-					<div class="space-y-4 border-t border-border/80 pt-4">
-						{@render sliderControl('Summon', calculator.settings.summonWeight, 'summonWeight', 0, 1, 0.025)}
-						{@render sliderControl('Back/Melee', calculator.settings.backWeight, 'backWeight', 0, 1, 0.025)}
-						{@render binaryWeightControl('Minimum', calculator.settings.minWeight, 'minWeight', [0, 0.5])}
-						{@render sliderControl('Boss', calculator.settings.bossWeight, 'bossWeight', 0, 1, 0.025)}
-					</div>
-				</div>
-			</section>
-		</aside>
-	</section>
-
-	<section class="workspace-grid mx-auto grid max-w-[1760px] min-w-0 gap-4 px-4 pb-8 lg:px-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-		<section id="equivalence" class="game-panel equivalence-panel min-w-0 border">
-			<div class="game-panel-header flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5">
-				<div class="flex items-center gap-2">
-					<ScaleIcon class="size-4 text-primary" />
-					<h2 class="text-sm font-semibold">Equivalence</h2>
-				</div>
-				<Button variant="outline" size="sm" onclick={() => (equivalenceOpen = true)}>
-					<PanelRightOpenIcon data-icon="inline-start" />
-					Open
+<main id="calculator-workspace" class:shared={workspaceMode !== 'device'} class:read-only={readOnlyWorkspace} inert={readOnlyWorkspace && !sharedWorkspaceReady}>
+	<Tooltip.Provider delayDuration={250}>
+		<nav class="tool-rail" aria-label="Calculator tools" inert={readOnlyWorkspace}>
+			<button aria-label="Back to top" class="mascot" onclick={() => scrollToSection('calculator-workspace')}>
+				<img src={mascot} alt="" width="48" height="48" />
+			</button>
+			<button aria-current="page" onclick={() => scrollToSection('calculator-workspace')}>
+				<CalculatorIcon /><span>Calc<span class="small-screen">ulate</span></span>
+			</button>
+			<button aria-label="My builds" onclick={() => openBuilds('drafts')}><FoldersIcon />Builds</button>
+			<button aria-label="Stat equivalence" onclick={() => equivalenceOpen = true}><ScaleIcon />Values</button>
+			<button aria-label="Import screenshot" disabled={readOnlyWorkspace} onclick={() => screenshotImportOpen = true}><ImagePlusIcon />Import</button>
+			<div class="rail-foot">
+				<ThemeToggle />
+				<Button size="icon" variant="ghost" aria-label="Calculator preferences" title="Preferences" onclick={() => preferencesOpen = true}>
+					<SettingsIcon />
 				</Button>
 			</div>
-			<div class="min-w-0 p-4">
-				{@render equivalencePanel('main')}
-			</div>
-		</section>
+		</nav>
 
-		<div class="grid min-w-0 gap-4">
-			<section class="game-panel ledger-panel min-w-0 border">
-				<div class="game-panel-header flex items-center justify-between gap-2 border-b px-4 py-2.5">
-					<div class="flex items-center gap-2">
-						<ListChecksIcon class="size-4 text-primary" />
-						<h2 class="text-sm font-semibold">Buff Ledger</h2>
-					</div>
-					<div class="flex items-center gap-2">
-						<Badge variant="secondary">{activeBuffCount} active</Badge>
-						<Tooltip.Provider delayDuration={120}>
+		<header class="topbar">
+			<div class="page-width topbar-inner">
+				<button class="brand" aria-label="LaTale Damage Calculator, back to top" onclick={() => scrollToSection('calculator-workspace')}>
+					<img src={mascot} alt="" width="30" height="30" /><strong>LaTale</strong> Damage Calculator
+				</button>
+				{#if !outputVisible}
+					<button class="quick-verdict" onclick={() => resultOpen = true} aria-label="View damage breakdown">
+						<span><CrownIcon /> {results.value}</span>
+						{#each results.bars as bar (bar.id)}
+							<span data-panel={bar.id}>{bar.id.toUpperCase()} {bar.value}</span>
+						{/each}
+					</button>
+				{/if}
+				<span class="save-status" role="status">
+					{#if sharingStatus.kind === 'saved' || sharingStatus.kind === 'synced'}<CircleCheckIcon />
+					{:else if sharingStatus.kind === 'error'}<AlertTriangleIcon />
+					{:else if sharingStatus.kind === 'read-only'}<EyeIcon />{/if}
+					{sharingStatus.label}
+				</span>
+				{#if !readOnlyWorkspace}
+					<Button class="share-build" aria-label="Share build" onclick={() => openBuilds('share')}>
+						<Share2Icon /><span>Share</span>
+					</Button>
+				{/if}
+				<button class="small-screen mobile-menu" aria-label="Calculator preferences" onclick={() => preferencesOpen = true}><MenuIcon /></button>
+			</div>
+		</header>
+
+		<div class="page-width">
+			<div class="build-title-row">
+				{#if readOnlyWorkspace}
+					<h1 class="build-title"><span title={displayedBuildTitle}>{displayedBuildTitle}</span></h1>
+				{:else if editingTitle}
+					<form class="title-form" onsubmit={(event) => { event.preventDefault(); finishRename(); }}>
+						<Input id="build-name" aria-label="Build name" bind:value={newTitle} maxlength={MAX_LOCAL_BUILD_NAME_LENGTH}
+							onkeydown={(event) => { if (event.key === 'Escape') finishRename(false); }} />
+						<Button type="submit" size="icon" aria-label="Save name" disabled={!newTitle.trim()}><CheckIcon /></Button>
+						<Button variant="outline" size="icon" aria-label="Cancel rename" onclick={() => finishRename(false)}><XIcon /></Button>
+					</form>
+				{:else}
+					<h1>
+						<Popover.Root bind:open={titleOpen}>
+							<Popover.Trigger id="build-actions" aria-label={`Build options, ${displayedBuildTitle}`} class="build-title">
+								<span title={displayedBuildTitle}>{displayedBuildTitle}</span><ChevronDownIcon />
+							</Popover.Trigger>
+							<Popover.Content align="start" class="w-60 gap-1 p-1.5">
+								{#if workspaceMode === 'device'}
+									<Button id="rename-build" variant="ghost" class="justify-start" onclick={() => { titleOpen = false; startRename(); }}>
+										<PencilIcon /> Rename build
+									</Button>
+								{/if}
+								<Button variant="ghost" class="justify-start" onclick={() => { titleOpen = false; openBuilds('drafts'); }}>
+									<FoldersIcon /> My builds
+								</Button>
+								{#if workspaceMode === 'device'}
+									<Button variant="ghost" class="justify-start" onclick={() => { titleOpen = false; createDeviceBuild('Untitled build'); startRename(); }}>
+										<PlusIcon /> New build
+									</Button>
+									<Separator />
+									<Button variant="ghost" class="justify-start" onclick={loadExample}><UmbrellaIcon /> Open example build</Button>
+								{/if}
+							</Popover.Content>
+						</Popover.Root>
+					</h1>
+					<Button variant="outline" class="copy-build" aria-label="Duplicate build" onclick={copyCurrent}>
+						<CopyIcon /><span class="desktop-copy">Duplicate build</span><span class="small-screen">Copy</span>
+					</Button>
+				{/if}
+			</div>
+			<div class="build-controls" class:long-preset={(selectedClassPreset?.length ?? 0) > 11}>
+				<div class="class-control relative" data-collaboration-target={parameterCollaborationTarget('class-preset')}>
+					{@render collaborationFieldMarker(parameterCollaborationTarget('class-preset'))}
+					<Popover.Root bind:open={classPresetOpen}>
+						<Popover.Trigger>
+							{#snippet child({ props })}
+								<Button
+									{...props} {@attach classPresetTriggerAttachment}
+									id="class-preset" disabled={readOnlyWorkspace} variant="ghost" role="combobox"
+									aria-label={`Class preset: ${selectedClassPreset ?? 'choose class'}`}
+									aria-expanded={classPresetOpen}
+								>
+									{#if selectedClassArt.label === 'Rainia'}<UmbrellaIcon />{:else}<SwordsIcon />{/if}
+									<span class="class-name" title={selectedClassPreset ?? 'Choose class'}>
+										<span>{selectedClassPreset ? selectedClassArt.label : 'Class'}</span>
+										{#if classVariant}<small>{classVariant}</small>{/if}
+									</span>
+									{#if classPresetCustomized}<Badge variant="secondary">Edited</Badge>{/if}
+									<ChevronDownIcon data-icon="inline-end" />
+								</Button>
+							{/snippet}
+						</Popover.Trigger>
+						<Popover.Content
+							align="start" sideOffset={8} class="w-80 max-w-[calc(100vw-2rem)] gap-0 p-1"
+							data-collaboration-target={parameterCollaborationTarget('class-preset')}
+						>
+							<Command.Root label="Class presets">
+								<Command.Input placeholder="Search classes…" />
+								<Command.List class="max-h-[min(44dvh,22rem)]">
+									<Command.Empty>No matching classes</Command.Empty>
+									<Command.Group>
+										{#each Object.keys(CLASS_PRESETS) as preset (preset)}
+											<Command.Item
+												value={preset}
+												class="[&_.cn-command-item-indicator]:hidden"
+												data-selected-class={selectedClassPreset === preset ? '' : undefined}
+												onSelect={() => selectClassPreset(preset)}
+											>
+												<ClassPortrait art={getClassArt(preset)} />
+												<span class="min-w-0 flex-1 truncate">{preset}</span>
+												{#if selectedClassPreset === preset}<CheckIcon />{/if}
+											</Command.Item>
+										{/each}
+									</Command.Group>
+								</Command.List>
+							</Command.Root>
+							<p class="border-t px-3 py-2 text-xs text-muted-foreground">Sets skill factors and attack weights. Your stats stay the same.</p>
+						</Popover.Content>
+					</Popover.Root>
+					<span class="sr-only" aria-live="polite">{classPresetStatus}</span>
+				</div>
+				<div class="target-control relative" data-collaboration-target={parameterCollaborationTarget('target')}>
+					{@render collaborationFieldMarker(parameterCollaborationTarget('target'))}
+					<label for="target">
+						<TargetIcon />
+						<span class="truncate">{TARGETS[calculator.settings.target].label.replace(/^\[.*?\] /, '')}</span>
+						<ChevronDownIcon />
+					</label>
+					<select id="target" disabled={readOnlyWorkspace} aria-label="Target" bind:value={calculator.settings.target}>
+						{#each Object.entries(TARGETS) as [key, target] (key)}
+							<option value={key}>{target.label}</option>
+						{/each}
+					</select>
+				</div>
+				<button class="buffs-button" class:excluded={!buffed} aria-label={`Buffs, ${activeBuffCount} active`} onclick={openBuffsSheet}>
+					<FlaskConicalIcon /><span>Buffs</span><b>{activeBuffCount}</b>
+				</button>
+				<button aria-label="Combat settings" class="combat-button" onclick={() => combatOpen = true}>
+					<SlidersHorizontalIcon /><span>Combat</span>
+				</button>
+			</div>
+
+			<div class="workspace">
+				<section id="stats" class="stats-panel" data-collaboration-target="workbench" aria-label="Character stats" class:compact>
+					<div class="table-actions">
+						{#if searchOpen}
+							<div class="search-line">
+								<SearchIcon />
+								<input id="stat-search" type="search" placeholder="Find a stat" aria-label="Find a stat" bind:value={search}
+									onkeydown={(event) => {
+										if (event.key === 'Escape') { event.preventDefault(); toggleSearch(); }
+										if (event.key === 'Enter') document.querySelector<HTMLInputElement>('.stat-row input')?.focus();
+									}} />
+							</div>
+						{:else}
+							<div class="filters">
+								<button aria-pressed={!comparisonOnly} onclick={() => comparisonOnly = false}>All stats</button>
+								<button aria-pressed={comparisonOnly} onclick={() => comparisonOnly = true}>Edited <b>{editedKeys.length}</b></button>
+							</div>
+						{/if}
+						{@render collaborationPanelMarker('workbench')}
+						<div class="table-buttons">
+							<Button id="toggle-search" variant="ghost" size="icon" aria-label={searchOpen ? 'Close search' : 'Search stats'} title="Search stats (/)" onclick={toggleSearch}>
+								{#if searchOpen}<XIcon />{:else}<SearchIcon />{/if}
+							</Button>
+							<Separator orientation="vertical" />
 							<Tooltip.Root>
 								<Tooltip.Trigger>
 									{#snippet child({ props })}
-										<Button
-											{...props}
-											variant="outline"
-											size="icon-sm"
-											aria-label="Audit details"
-											onclick={() => (auditOpen = true)}
-										>
-											<PanelRightOpenIcon />
+										<Button {...props} size="icon" variant="ghost" aria-label="Swap A and B" disabled={readOnlyWorkspace || (!hasAChanges && !hasBChanges)} onclick={swapPanels}>
+											<ArrowLeftRightIcon />
 										</Button>
 									{/snippet}
 								</Tooltip.Trigger>
-								<Tooltip.Content side="bottom" sideOffset={6}>Audit Details</Tooltip.Content>
+								<Tooltip.Content>Swap A and B</Tooltip.Content>
 							</Tooltip.Root>
-						</Tooltip.Provider>
+							<Popover.Root bind:open={actionsOpen}>
+								<Popover.Trigger>
+									{#snippet child({ props })}
+										<Button {...props} variant="ghost" size="icon" disabled={readOnlyWorkspace} aria-label="More stat actions" title="More stat actions">
+											<EllipsisIcon />
+										</Button>
+									{/snippet}
+								</Popover.Trigger>
+								<Popover.Content align="end" class="w-56 gap-1 p-1.5">
+									{#each ['a', 'b'] as const as id (id)}
+										{@const other = id === 'a' ? 'b' : 'a'}
+										<Button variant="ghost" class="justify-start" disabled={id === 'a' ? !hasAChanges : !hasBChanges}
+											onclick={() => replaceColumn(other, id)}>
+											<CopyIcon data-icon="inline-start" /> Copy {id.toUpperCase()} to {other.toUpperCase()}
+										</Button>
+									{/each}
+									<Separator />
+									<Button variant="ghost" class="justify-start" disabled={!hasAChanges} onclick={() => replaceColumn('a')}>
+										<EraserIcon data-icon="inline-start" /> Clear A
+									</Button>
+									<Button variant="ghost" class="justify-start" disabled={!hasBChanges} onclick={() => replaceColumn('b')}>
+										<EraserIcon data-icon="inline-start" /> Clear B
+									</Button>
+									<Separator />
+									<Button variant="ghost" class="justify-start" onclick={() => { actionsOpen = false; tipsOpen = true; }}>
+										<KeyboardIcon /> Input tips
+									</Button>
+									<Button variant="destructive" class="justify-start" onclick={() => { actionsOpen = false; resetOpen = true; }}>
+										<RotateCcwIcon data-icon="inline-start" /> Reset build
+									</Button>
+								</Popover.Content>
+							</Popover.Root>
+						</div>
 					</div>
-				</div>
-				<div class="max-h-[22rem] overflow-y-auto p-4">
-					{#if buffDeltaRows.length}
-						<div class="space-y-2">
-							{#each buffDeltaRows as row (row.key)}
-								<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border/60 pb-2 text-xs last:border-b-0 last:pb-0">
-									<span class="truncate text-muted-foreground">{row.label}</span>
-									<span class="font-medium tabular-nums">{formatBuffPair(row.flat, row.percent)}</span>
+					{#if workbenchApplyNotice}
+						<div class="workbench-notice" role="status">
+							<span>{workbenchApplyNotice}</span>
+							{#if canUndoColumn}
+								<Button size="sm" variant="outline" onclick={undoColumnChange}>Undo</Button>
+							{/if}
+							<Button size="icon-sm" variant="ghost" aria-label="Dismiss notice" onclick={clearWorkbenchApplyNotice}><XIcon /></Button>
+						</div>
+					{/if}
+					<div class="stat-table">
+						<div class="table-head stat-grid">
+							<span class="stat-header">Stat</span>
+							{#each panels as panel (panel.id)}
+								<div class="column-head" data-panel={panel.id}>
+									{#if panel.id !== 'base'}<ChangeGem side={panel.id} />{/if}
+									{panel.id === 'base' ? 'Base stats' : panel.label}
+									{@render mobilePanelPresence(panel.id)}
 								</div>
 							{/each}
+							<div class="impact-head">
+								Impact
+								{@render help('Stat impact', 'The average damage gain from this stat alone. When you edit both changes, the larger gain is shown in its column color.')}
+							</div>
 						</div>
-					{:else}
-						<p class="text-sm text-muted-foreground">No active buff deltas.</p>
-					{/if}
-				</div>
-			</section>
+						{#each groups as group (group.label)}
+							{@const closed = !query && !comparisonOnly && collapsed.includes(group.label)}
+							{#if group.label !== 'Core stats' && !query && !comparisonOnly}
+								<button class="stat-category" aria-expanded={!closed} onclick={() => {
+									collapsed = closed ? collapsed.filter(name => name !== group.label) : [...collapsed, group.label];
+								}}>
+									{group.label} <ChevronDownIcon />
+								</button>
+							{/if}
+							{#if !closed}
+								{#each group.keys as key (key)}
+									<div class="stat-grid stat-row">
+										<div class="stat-name">{statLabels[key]}</div>
+										{#each panels as panel (panel.id)}
+											<div class="stat-pair" data-panel={panel.id}>
+												{@render statInput(panel.id, panel.stats, key, 0)}
+												{#if !PERCENTLESS_STATS.has(key)}
+													{@render statInput(panel.id, panel.stats, key, 1)}
+												{/if}
+											</div>
+										{/each}
+										{@render workbenchImpactCell(workbenchImpactByKey[key])}
+									</div>
+								{/each}
+							{/if}
+						{:else}
+							<div class="no-edits">
+								{#if query}
+									<SearchIcon /><strong>No matching stats</strong>
+									<p>Try a different name or show all stats.</p>
+								{:else}
+									<div class="flex gap-1"><ChangeGem side="a" /><ChangeGem side="b" /></div>
+									<strong>No changes yet</strong>
+									<p>Enter a gain or loss in A or B to see it here.</p>
+								{/if}
+								<div class="flex flex-wrap justify-center gap-2">
+									<Button variant="outline" onclick={resetFilters}>Show all stats</Button>
+									{#if !query && workspaceMode === 'device'}
+										<Button onclick={loadExample}><UmbrellaIcon /> Try example</Button>
+									{/if}
+								</div>
+							</div>
+						{/each}
+					</div>
+					<div class="table-foot">
+						<button onclick={() => tipsOpen = true}><KeyboardIcon /> Input tips</button>
+						<button onclick={() => resultOpen = true}>View damage breakdown</button>
+					</div>
+				</section>
+				<DamageReport {observeOutput} art={selectedClassArt} view={results} {report} comparingBoth={changedA && changedB} bind:buffed bind:open={resultOpen}
+					showBuffs={readOnlyWorkspace ? undefined : openBuffsSheet} showAudit={() => auditOpen = true} />
+			</div>
+			<footer class="app-footer">
+				<span>LaTale Damage Calculator</span>
+				<a href="https://www.latale.com/media/fansitekit/view/20?page=1" target="_blank" rel="external noreferrer">Art by LaTale</a>
+			</footer>
 		</div>
-	</section>
-	</div>
+
+	</Tooltip.Provider>
 </main>
 {/if}
 
-<Sheet.Root bind:open={buffsOpen} onOpenChange={handleBuffsOpenChange}>
-	<Sheet.Content
-		side="right"
-		class="data-[side=right]:w-[min(100vw,54rem)] data-[side=right]:sm:max-w-none overflow-y-auto p-0"
-		data-collaboration-target="buffs"
-	>
-		<Sheet.Header class="fantasy-sheet-header border-b border-border/80 px-5 py-4">
-			<div class="flex items-center gap-2">
-				<Sheet.Title>Buffs</Sheet.Title>
-				{@render collaborationPanelMarker('buffs')}
-			</div>
+<Sheet.Root bind:open={preferencesOpen}>
+	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-[min(100vw,25rem)]">
+		<Sheet.Header class="border-b p-5">
+			<Sheet.Title>Preferences</Sheet.Title>
+			<Sheet.Description>{sharingStatus.label}</Sheet.Description>
 		</Sheet.Header>
-
-		<div class="space-y-5 p-5">
-			<div class="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-				<Input bind:value={buffQuery} placeholder="Filter buffs" />
-				<Button variant="outline" onclick={() => setBuffs(toggleBuffTier(calculator.selectedBuffs, 'Clear'))}>
-					<EraserIcon data-icon="inline-start" />
-					Deselect All
-				</Button>
+		<div class="space-y-5 px-5 pt-4 pb-6">
+			<div class="flex items-center justify-between font-semibold">Appearance <ThemeToggle /></div>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<span class="font-semibold">Row height</span>
+				<div class="inline-flex gap-1 rounded-xl bg-muted p-1">
+					{#each ['Regular', 'Compact'] as size, i (size)}
+						<Button size="sm" variant={compact === Boolean(i) ? 'default' : 'ghost'} aria-pressed={compact === Boolean(i)} onclick={() => setDensity(Boolean(i))}>{size}</Button>
+					{/each}
+				</div>
 			</div>
-
-			<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-				{#each Object.keys(buffs) as tier (tier)}
-					<Button
-						variant="secondary"
-						size="sm"
-						class="justify-start"
-						onclick={() => setBuffs(toggleBuffTier(calculator.selectedBuffs, tier))}
-					>
-						{tier}
-					</Button>
-				{/each}
-			</div>
-
-			<div class="space-y-6">
-				{#each Object.entries(buffs) as [tierName, tier] (tierName)}
-					<section>
-						<div class="mb-3 flex items-center gap-3">
-							<h3 class="text-sm font-semibold">{tierName}</h3>
-							<div class="h-px flex-1 bg-border"></div>
-						</div>
-						<div class="grid gap-3 sm:grid-cols-2">
-							{#each Object.entries(tier) as [groupName, group] (groupName)}
-								{#if groupName === 'single'}
-									{#each Object.entries(group) as [buffName, buffStats] (buffName)}
-										{#if buffMatches(tierName, buffName, buffStats as Partial<Record<StatKey, [number, number]>>)}
-											<label class="flex items-start gap-3 border-b border-border/60 py-2 transition hover:bg-muted/50">
-												<Checkbox
-													checked={Boolean((calculator.selectedBuffs[tierName]?.single as Record<string, boolean> | undefined)?.[buffName])}
-													onCheckedChange={(checked) =>
-														setBuffs(setSingleBuff(calculator.selectedBuffs, tierName, buffName, Boolean(checked)))}
-												/>
-												<span class="min-w-0">
-													<span class="block text-sm leading-tight">{buffName}</span>
-													<span class="block truncate text-xs text-muted-foreground">{formatBuffStats(buffStats as Partial<Record<StatKey, [number, number]>>)}</span>
-												</span>
-											</label>
-										{/if}
-									{/each}
-								{:else if groupMatches(tierName, groupName, group as Record<string, Partial<Record<StatKey, [number, number]>>> )}
-									<div class="space-y-2 border-b border-border/60 py-2">
-										<Label for={`${tierName}-${groupName}`}>{groupName}</Label>
-										<NativeSelect
-											id={`${tierName}-${groupName}`}
-											value={calculator.selectedBuffs[tierName]?.[groupName] as string}
-											class="w-full"
-											onchange={(event) =>
-												setBuffs(setChoiceBuff(calculator.selectedBuffs, tierName, groupName, inputValue(event)))}
-										>
-											<NativeSelectOption value="None">None</NativeSelectOption>
-											{#each Object.keys(group) as buffName (buffName)}
-												<NativeSelectOption value={buffName}>{buffName}</NativeSelectOption>
-											{/each}
-										</NativeSelect>
-									</div>
-								{/if}
-							{/each}
-						</div>
-					</section>
-				{/each}
+			<Separator />
+			<div class="flex flex-col gap-1">
+				{#if workspaceMode === 'live-edit'}
+					<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; screenshotImportOpen = true; }}><ImagePlusIcon /> Import screenshot</Button>
+					<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; equivalenceOpen = true; }}><ScaleIcon /> Stat equivalence</Button>
+				{/if}
+				<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; tipsOpen = true; }}><KeyboardIcon /> Input tips</Button>
+				<Button variant="ghost" disabled={readOnlyWorkspace} class="justify-start" onclick={() => { preferencesOpen = false; openBuilds('backup'); }}><FoldersIcon /> Backup and recovery</Button>
+				<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; auditOpen = true; }}><ListChecksIcon /> Buffed stats and defenses</Button>
+				<Button variant="ghost" class="justify-start" onclick={() => { preferencesOpen = false; resultOpen = true; }}><GaugeIcon /> Damage breakdown</Button>
 			</div>
 		</div>
 	</Sheet.Content>
 </Sheet.Root>
 
+<Sheet.Root bind:open={tipsOpen}>
+	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-[min(100vw,26rem)]">
+		<Sheet.Header class="border-b p-5">
+			<Sheet.Title>Input tips</Sheet.Title>
+			<Sheet.Description>Compare two upgrades against your current build.</Sheet.Description>
+		</Sheet.Header>
+		<div class="space-y-5 px-5 pt-4 pb-6 text-base">
+			<p>Enter your current stats in <strong>Base</strong> or import a screenshot. On mobile, tap the numbers under a stat name to edit them.</p>
+			<p>Enter only what each upgrade adds or removes in <strong>Change A</strong> and <strong>Change B</strong>. Use a minus sign for losses.</p>
+			<p>For a bonus of 300 plus 5%, enter <strong>300</strong> in the first field and <strong>5</strong> in the % field.</p>
+			<Separator />
+			<h3 class="font-display text-xl font-bold">Keyboard shortcuts</h3>
+			{#each shortcuts as shortcut (shortcut[0])}
+				<div class="flex items-center justify-between text-sm">
+					{shortcut[0]} <kbd class="rounded-md border bg-muted px-2 py-1 text-xs">{shortcut[1]}</kbd>
+				</div>
+			{/each}
+		</div>
+	</Sheet.Content>
+</Sheet.Root>
+
+<Sheet.Root bind:open={combatOpen}>
+	<Sheet.Content side="right" class="overflow-y-auto data-[side=right]:w-[min(100vw,30rem)]">
+		<Sheet.Header class="border-b p-5">
+			<Sheet.Title>Combat settings</Sheet.Title>
+			<Sheet.Description>Adjust how skills, attacks and enemies contribute to damage.</Sheet.Description>
+		</Sheet.Header>
+		<div id="parameters" data-collaboration-target="parameters" class="px-5 pt-4 pb-6" inert={readOnlyWorkspace}>
+			<div class="mb-5 flex items-center gap-2">
+				<h3 class="font-display text-xl font-semibold">Damage factors</h3>
+				{@render collaborationPanelMarker('parameters')}
+				<Popover.Root bind:open={presetsOpen}>
+					<Popover.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="secondary" size="sm" class="ml-auto">
+								Presets <ChevronDownIcon data-icon="inline-end" />
+							</Button>
+						{/snippet}
+					</Popover.Trigger>
+					<Popover.Content align="end" class="w-56 gap-1 p-1.5">
+						{#each QUICK_FACTOR_PRESETS as preset (preset.label)}
+							<Button variant="ghost" class="justify-start"
+								onclick={() => {
+									calculator.settings = applyQuickPreset(calculator.settings, preset);
+									presetsOpen = false;
+								}}>
+								{preset.label}
+							</Button>
+						{/each}
+					</Popover.Content>
+				</Popover.Root>
+			</div>
+			<div class="settings-body">
+				<Field.Group class="grid grid-cols-3 gap-3">
+					{#each factors as factor (factor.key)}
+						<Field.Field class="relative gap-2" data-collaboration-target={parameterCollaborationTarget(factor.target)}>
+							{@render collaborationFieldMarker(parameterCollaborationTarget(factor.target))}
+							<Field.Label for={factor.id}>{factor.label}</Field.Label>
+							<Input id={factor.id} step="any" type="number" bind:value={calculator.settings[factor.key]} class="text-right tabular-nums" />
+						</Field.Field>
+					{/each}
+				</Field.Group>
+				<Separator />
+				{@render sliderControl('Boss', calculator.settings.bossWeight, 'bossWeight', 0, 1, 0.025)}
+				{@render sliderControl('Summon', calculator.settings.summonWeight, 'summonWeight', 0, 1, 0.025)}
+				{@render sliderControl('Back / melee', calculator.settings.backWeight, 'backWeight', 0, 1, 0.025)}
+				{@render binaryWeightControl('Minimum damage', calculator.settings.minWeight, 'minWeight', [0, 0.5])}
+			</div>
+		</div>
+		<Sheet.Footer class="sticky bottom-0 mt-auto flex-row items-center justify-between border-t bg-popover px-5 py-4">
+			<div class="flex flex-col gap-1">
+				<span class="text-xs text-muted-foreground">{results.heading} · {results.label}</span>
+				<strong class="font-display text-2xl font-bold tracking-tight tabular-nums">{results.value}</strong>
+			</div>
+			<Button onclick={() => combatOpen = false}>Done</Button>
+		</Sheet.Footer>
+	</Sheet.Content>
+</Sheet.Root>
+
+<AlertDialog.Root bind:open={resetOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Reset this build?</AlertDialog.Title>
+			<AlertDialog.Description>
+				This restores the default stats, buffs and combat settings for “{displayedBuildTitle}” and clears both changes.
+				{#if workspaceMode === 'live-edit'}Everyone using this build will see the reset.{/if}
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action variant="destructive" onclick={resetAll}>Reset build</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>
+
+<BuffsSheet
+	bind:open={buffsOpen}
+	selected={calculator.selectedBuffs}
+	activeCount={activeBuffCount}
+	average={compactDamage(report.raw.buffed.avg)}
+	gain={formatDisplayIncrease(report.raw.buffIncrease.avg)}
+	onChange={setBuffs}
+	onOpenChange={handleBuffsOpenChange}
+>
+	{#snippet marker()}{@render collaborationPanelMarker('buffs')}{/snippet}
+</BuffsSheet>
+
 <Sheet.Root bind:open={equivalenceOpen}>
 	<Sheet.Content side="right" class="data-[side=right]:w-[min(100vw,44rem)] data-[side=right]:sm:max-w-none overflow-y-auto p-0">
-		<Sheet.Header class="fantasy-sheet-header border-b border-border/80 px-5 py-4">
-			<Sheet.Title>Equivalence</Sheet.Title>
+		<Sheet.Header class="border-b border-border/80 px-5 py-4">
+			<Sheet.Title>Stat equivalence</Sheet.Title>
+			<Sheet.Description>Compare stat gains against your base build {buffed ? 'with buffs' : 'without buffs'}.</Sheet.Description>
 		</Sheet.Header>
 		<div class="p-5">
 			{@render equivalencePanel('sheet')}
@@ -3126,21 +2808,33 @@
 
 <Sheet.Root bind:open={auditOpen}>
 	<Sheet.Content side="right" class="data-[side=right]:w-[min(100vw,34rem)] data-[side=right]:sm:max-w-none overflow-y-auto p-0">
-		<Sheet.Header class="fantasy-sheet-header border-b border-border/80 px-5 py-4">
-			<Sheet.Title>Audit Details</Sheet.Title>
+		<Sheet.Header class="border-b border-border/80 px-5 py-4">
+			<Sheet.Title>Buffed stats and defenses</Sheet.Title>
+			<Sheet.Description>{activeBuffCount} active buffs · {TARGETS[calculator.settings.target].label}</Sheet.Description>
 		</Sheet.Header>
 
 		<div class="space-y-4 p-5">
+			<section class="rounded-lg border border-border bg-card p-4">
+				<h2 class="mb-2 text-sm font-semibold">Buff bonuses</h2>
+				{#each buffDeltaRows as row (row.key)}
+					<div class="flex justify-between gap-2 border-b py-2 text-sm last:border-b-0">
+						<span>{statLabels[row.key]}</span>
+						<span class="text-right text-positive tabular-nums">{formatBuffPair(row.flat, row.percent)}</span>
+					</div>
+				{:else}
+					<p class="text-sm text-muted-foreground">No buffs selected.</p>
+				{/each}
+			</section>
 			<section class="rounded-lg border border-border bg-card">
 				<div class="flex items-center gap-2 border-b border-border/80 px-4 py-3">
 					<BadgePercentIcon class="size-4 text-primary" />
-					<h2 class="text-sm font-semibold">Buffed Stats</h2>
+					<h2 class="text-sm font-semibold">Buffed stats</h2>
 				</div>
 				<div class="max-h-[24rem] overflow-y-auto p-4">
 					<div class="space-y-2">
 						{#each STAT_KEYS as key (key)}
 							<div class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-border/60 pb-2 text-xs last:border-b-0 last:pb-0">
-								<span class="truncate text-muted-foreground">{STAT_LABELS[key]}</span>
+								<span class="truncate text-muted-foreground">{statLabels[key]}</span>
 								<span class="font-medium tabular-nums">{buffedUiStats[key][0]}</span>
 								<span class="text-muted-foreground tabular-nums">{buffedUiStats[key][1]}</span>
 							</div>
@@ -3152,7 +2846,7 @@
 			<section class="rounded-lg border border-border bg-card">
 				<div class="flex items-center gap-2 border-b border-border/80 px-4 py-3">
 					<TargetIcon class="size-4 text-primary" />
-					<h2 class="text-sm font-semibold">Target Profile</h2>
+					<h2 class="text-sm font-semibold">Target defenses</h2>
 				</div>
 				<div class="grid gap-3 p-4">
 					{#each ENEMY_TYPES as enemy (enemy)}
@@ -3184,7 +2878,7 @@
 
 <Sheet.Root bind:open={gearImportOpen}>
 	<Sheet.Content side="right" class="data-[side=right]:w-[min(100vw,30rem)] data-[side=right]:sm:max-w-none overflow-y-auto p-0">
-		<Sheet.Header class="fantasy-sheet-header border-b border-border/80 px-5 py-4">
+		<Sheet.Header class="border-b border-border/80 px-5 py-4">
 			<Sheet.Title>Import gear comparison</Sheet.Title>
 			<Sheet.Description>
 				Both comparison columns already contain values. Choose which one to replace.
@@ -3275,8 +2969,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Edit shared build?</AlertDialog.Title>
 			<AlertDialog.Description>
-				Changes will sync to everyone using this live build. You can fork an independent device
-				copy at any time.
+				Changes will sync to everyone using this live build. You can save a separate copy on this device at any time.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
@@ -3298,7 +2991,7 @@
 			{participantDisplayName(participant)}
 			{#if participant.role === 'creator'} · Owner{/if}
 		</span>
-		<span class="block truncate text-[11px] font-normal text-muted-foreground">
+		<span class="block truncate text-xs font-normal text-muted-foreground">
 			{participantActivity(participant)}
 		</span>
 	</span>
@@ -3312,7 +3005,7 @@
 {#snippet collaborationPanelMarker(target: CollaborationTarget)}
 	{@const collaborators = remoteCollaboratorsForSurface(target)}
 	{#if collaborators.length > 0}
-		<span aria-hidden="true" class="pointer-events-none flex items-center gap-1.5 text-[10px] text-muted-foreground">
+		<span aria-hidden="true" class="pointer-events-none flex items-center gap-1.5 text-xs text-muted-foreground">
 			<span class="flex -space-x-1">
 				{#each collaborators.slice(0, 3) as participant (participant.id)}
 					<span
@@ -3349,7 +3042,7 @@
 				{/each}
 			</span>
 			<span
-				class="absolute -right-0.5 -top-2 hidden max-w-28 items-center gap-1 rounded-full border bg-popover/95 px-1.5 py-0.5 text-[9px] font-medium leading-none text-popover-foreground shadow-sm md:flex"
+				class="absolute -right-0.5 -top-2 hidden max-w-28 items-center gap-1 rounded-full border bg-popover/95 px-1.5 py-0.5 text-xs font-medium leading-none text-popover-foreground shadow-sm md:flex"
 				style:border-color={collaborators[0].color}
 			>
 				<span class="truncate">{collaborators[0].alias}</span>
@@ -3373,132 +3066,93 @@
 	{/if}
 {/snippet}
 
-{#snippet statInput(panelId: string, toneId: WorkbenchPanelId, stats: UiStats, key: StatKey, index: 0 | 1)}
+{#snippet help(label: string, description: string)}
+	<Popover.Root>
+		<Popover.Trigger>
+			{#snippet child({ props })}
+				<button {...props} type="button" class="help" aria-label={label}><InfoIcon /></button>
+			{/snippet}
+		</Popover.Trigger>
+		<Popover.Content sideOffset={5} class="w-72 max-w-[calc(100vw-2rem)] gap-1.5">
+			<Popover.Title>{label}</Popover.Title>
+			<Popover.Description>{description}</Popover.Description>
+		</Popover.Content>
+	</Popover.Root>
+{/snippet}
+
+{#snippet statInput(panelId: WorkbenchPanelId, stats: UiStats, key: StatKey, index: 0 | 1)}
 	{@const inputId = statInputId(panelId, key, index)}
-	{@const collaborationFieldTarget = statCollaborationTarget(toneId, key, index)}
-	{@const state = inputState(toneId, stats[key][index], inputId, index)}
-	{@const cellImpact = cellImpactFor(toneId, key, index)}
+	{@const collaborationFieldTarget = statCollaborationTarget(panelId, key, index)}
+	{@const state = inputState(panelId, stats[key][index], inputId, index)}
+	{@const cellImpact = cellImpactFor(panelId, key, index)}
+	{@const label = `${panelLabel(panelId)} ${statLabels[key]} ${index === 0 ? 'flat' : 'percent'}`}
 	<div
-		class={`group/cell relative border-b border-l border-border/70 p-1 transition-colors ${panelCellClass(toneId, state)}`}
+		class="stat-cell"
+		data-filled={state.filled}
+		data-percent={index === 1}
+		data-long={state.displayValue.length > (index === 1 ? 4 : 8)}
+		data-invalid={state.invalid}
 		data-collaboration-target={collaborationFieldTarget}
 	>
 		{@render collaborationFieldMarker(collaborationFieldTarget)}
 		<Input
 			id={inputId}
 			type="text"
+			readonly={readOnlyWorkspace}
 			inputmode="decimal"
 			autocomplete="off"
+			placeholder={state.focused ? '' : '–'}
 			value={state.draftValue}
-			aria-label={`${panelLabel(toneId)} ${STAT_LABELS[key]} ${index === 0 ? 'flat' : 'percent'}`}
+			aria-label={label}
 			aria-invalid={state.invalid}
-			class={`h-8 rounded-sm border border-border/30 bg-background/35 px-2 text-right text-xs tabular-nums shadow-none transition-[background-color,border-color,color,box-shadow] hover:border-border/70 hover:bg-background/60 focus-visible:border-ring focus-visible:bg-background focus-visible:ring-2 ${state.showPercentSuffix ? 'pr-5' : ''} ${state.showDisplayOverlay ? 'text-transparent caret-foreground' : inputToneClass(toneId, state)}`}
+			aria-describedby={state.invalid ? `${inputId}-error` : undefined}
+			title={cellImpact ? `${label} · Average gain ${formatDisplayIncrease(cellImpact.value)}` : label}
+			class={state.showDisplayOverlay ? 'formatted' : ''}
 			onfocus={(event) => focusStatInput(inputId, event)}
 			onblur={blurStatInput}
 			onkeydown={(event) => handleStatKeydown(event, panelId, key, index)}
-			onpaste={(event) => handleStatPaste(event, stats, key, index, inputId)}
+			onpaste={(event) => !readOnlyWorkspace && handleStatPaste(event, stats, key, index, inputId)}
 			oninput={(event) => setStat(stats, key, index, inputId, inputValue(event))}
 		/>
 		{#if state.showDisplayOverlay}
-			<span
-				class={`pointer-events-none absolute inset-y-1 left-1 right-1 flex items-center justify-end rounded-sm px-2 text-xs tabular-nums ${state.showPercentSuffix ? 'pr-5' : ''} ${inputToneClass(toneId, state)}`}
-			>
-				{state.displayValue}
-			</span>
+			<span class="numeric-overlay" aria-hidden="true">{state.displayValue}</span>
 		{/if}
 		{#if state.showPercentSuffix}
-			<span
-				class={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[10px] tabular-nums ${state.invalid ? 'text-destructive/70' : 'text-muted-foreground/70'}`}
-			>
-				%
-			</span>
+			<span class="suffix" aria-hidden="true">%</span>
 		{/if}
-		{#if state.hasContent}
-			<button
-				type="button"
-				tabindex="-1"
-				aria-label={`Clear ${panelLabel(toneId)} ${STAT_LABELS[key]} ${index === 0 ? 'flat' : 'percent'}`}
-				class="absolute left-1.5 top-1/2 z-10 grid size-5 -translate-y-1/2 place-items-center rounded-sm border border-border/50 bg-background/95 text-muted-foreground opacity-0 shadow-sm transition hover:text-foreground group-hover/cell:opacity-100 group-focus-within/cell:opacity-100"
-				onclick={() => clearStatValue(stats, toneId, key, index)}
-			>
-				<XIcon class="size-3" />
+		{#if state.invalid}
+			<span id={`${inputId}-error`} class="cell-error">Enter a number</span>
+		{/if}
+		{#if state.focused && panelId !== 'base' && !readOnlyWorkspace}
+			<button type="button" class="change-sign" tabindex="-1" aria-label={`Change sign for ${label}`}
+				onpointerdown={(event) => event.preventDefault()}
+				onclick={() => {
+					const text = cleanNumericText(state.draftValue);
+					setStat(stats, key, index, inputId, text.startsWith('-') ? text.slice(1) : '-' + text);
+				}}>±</button>
+		{/if}
+		{#if state.hasContent && !readOnlyWorkspace}
+			<button type="button" tabindex="-1" aria-label={`Clear ${label}`} class="clear-cell"
+				onclick={() => clearStatValue(stats, panelId, key, index)}>
+				<XIcon />
 			</button>
 		{/if}
-		{#if cellImpact && state.filled && !state.invalid}
-			<div class="pointer-events-none absolute inset-x-1 bottom-0 h-0.5 overflow-hidden rounded-full bg-muted/50">
-				<div
-					class={`h-full rounded-full ${cellImpactRailClass(toneId, cellImpact.value)}`}
-					style={cellImpactRailStyle(cellImpact.value)}
-				></div>
-			</div>
-		{/if}
-	</div>
-{/snippet}
-
-{#snippet mobileStatsPanel(panelId: string, toneId: WorkbenchPanelId, stats: UiStats)}
-	<div class="border-t border-border/70">
-		<div class="grid grid-cols-[minmax(0,1fr)_6rem_4.75rem] bg-muted/60 text-xs font-medium text-muted-foreground">
-			<div class="px-3 py-2">Stat</div>
-			<div class="px-2 py-2 text-right">Value</div>
-			<div class="px-2 py-2 text-right">%</div>
-		</div>
-		{#each STAT_GROUPS as group (group.label)}
-			<div class="grid grid-cols-[minmax(0,1fr)_6rem_4.75rem]">
-				<div class="col-span-3 border-y border-border/70 bg-background/70 px-3 py-2 text-[11px] font-semibold uppercase text-muted-foreground">
-					{group.label}
-				</div>
-				{#each group.keys as key (key)}
-					<div class="contents group/row">
-						<div class="flex min-h-10 items-center border-b border-border/70 px-3 transition-colors group-hover/row:bg-muted/25 group-focus-within/row:bg-muted/30">
-							<Label
-								for={statInputId(panelId, key, 0)}
-								class="block min-w-0 truncate text-xs font-medium text-foreground/90"
-							>
-								{STAT_LABELS[key]}
-							</Label>
-						</div>
-						{@render statInput(panelId, toneId, stats, key, 0)}
-						{#if PERCENTLESS_STATS.has(key)}
-							{@render lockedPercentCell(toneId)}
-						{:else}
-							{@render statInput(panelId, toneId, stats, key, 1)}
-						{/if}
-					</div>
-				{/each}
-			</div>
-		{/each}
-	</div>
-{/snippet}
-
-{#snippet lockedPercentCell(toneId: WorkbenchPanelId)}
-	<div
-		class={`grid min-h-10 place-items-center border-b border-l border-border/70 text-muted-foreground/70 transition-colors ${lockedCellClass(toneId)}`}
-		aria-label={`${panelLabel(toneId)} percent unavailable`}
-	>
-		<LockIcon class="size-3 opacity-0 transition-opacity group-hover/row:opacity-60 group-focus-within/row:opacity-60" />
 	</div>
 {/snippet}
 
 {#snippet workbenchImpactCell(row: WorkbenchImpactRow)}
-	<div class="grid min-h-10 grid-cols-[minmax(0,1fr)_4.75rem] items-center gap-2 border-b border-l border-r border-border/70 bg-background/45 px-2 py-1">
+	{@const hasA = calculator.statsA[row.key].some(isNonZeroValue)}
+	{@const hasB = calculator.statsB[row.key].some(isNonZeroValue)}
+	{@const side = hasA && hasB ? row.winner : hasA ? 'a' : 'b'}
+	<div class="impact-cell">
 		{#if row.hasInput}
-			<div class="relative h-4 overflow-hidden rounded-sm bg-muted/70">
-				<div class="absolute left-1/2 top-0 h-full w-px bg-border"></div>
-				<div
-					class={`absolute top-1/2 h-2 -translate-y-1/2 rounded-sm ${deltaBarClass(row.delta)}`}
-					style={deltaBarStyle(row.delta, workbenchImpactScaleMax)}
-				></div>
-			</div>
-			<div class={`${deltaToneClass(row.delta)} truncate text-right text-[10px] font-medium tabular-nums`}>
-				{row.summary}
-			</div>
-		{/if}
-	</div>
-{/snippet}
-
-{#snippet valueBlock(label: string, value: string)}
-	<div class="stat-gem min-w-0">
-		<div class="stat-gem-label text-muted-foreground">{label}</div>
-		<div class="stat-gem-value mt-1.5 truncate text-base tabular-nums">{value}</div>
+			<span data-panel={side} title={`A ${formatDisplayIncrease(row.aImpact)} · B ${formatDisplayIncrease(row.bImpact)}`}>
+				{#if side === 'tie'}Even{:else}
+					<span class="sr-only">Change {side.toUpperCase()} </span>
+					{formatDisplayIncrease(side === 'a' ? row.aImpact : row.bImpact)}
+				{/if}
+			</span>
+		{:else}<span aria-label="No change">—</span>{/if}
 	</div>
 {/snippet}
 
@@ -3509,17 +3163,17 @@
 	options: number[]
 )}
 	<fieldset
-		class="relative space-y-2"
+		class="relative flex flex-col gap-2"
 		data-collaboration-target={weightCollaborationTarget(key)}
 	>
 		{@render collaborationFieldMarker(weightCollaborationTarget(key))}
-		<legend class="text-sm font-medium">{label}</legend>
-		<div class="grid grid-cols-2 rounded-md bg-muted p-1">
+		<legend class="mb-2 text-sm font-medium">{label}</legend>
+		<div class="grid grid-cols-2 rounded-md bg-muted p-1 dark:bg-background">
 			{#each options as option (option)}
 				<label
 					class={`relative flex h-8 cursor-pointer items-center justify-center rounded-sm text-xs font-medium tabular-nums transition-all has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/30 ${
 						value === option
-							? 'bg-background text-foreground shadow-sm'
+							? 'bg-card text-primary shadow-sm'
 							: 'text-muted-foreground hover:text-foreground'
 					}`}
 				>
@@ -3547,15 +3201,17 @@
 	step: number
 )}
 	<div
-		class="relative space-y-2"
+		class="relative flex flex-col gap-2"
 		data-collaboration-target={weightCollaborationTarget(key)}
 	>
 		{@render collaborationFieldMarker(weightCollaborationTarget(key))}
 		<div class="flex items-center justify-between gap-2 text-sm">
-			<Label>{label}</Label>
-			<span class="text-xs text-muted-foreground tabular-nums">{formatPercent(value)}</span>
+			<span>{label}</span>
+			<span class="text-sm text-muted-foreground tabular-nums">{formatPercent(value)}</span>
 		</div>
 		<Slider
+			aria-label={label}
+			aria-valuetext={formatPercent(value)}
 			type="single"
 			{min}
 			{max}
@@ -3575,26 +3231,26 @@
 			</Tabs.List>
 			{#if equivalenceTab === 'critical'}
 				<Badge variant="secondary">
-					{equivalence.criticalIncrease.toFixed(5)}%
+					{equivalence.criticalIncrease.toFixed(5)}% damage
 				</Badge>
 			{/if}
 		</div>
-		<Tabs.Content value="damage" class="mt-4 space-y-4">
-			<div class="max-w-56 space-y-2">
-				<Label for={`${prefix}-eq-percent`}>Damage Increase</Label>
+		<Tabs.Content value="damage" class="mt-3 flex flex-col gap-4">
+			<div class="equivalence-input">
+				<Label for={`${prefix}-eq-percent`}>Damage increase</Label>
 				<div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-					<Input id={`${prefix}-eq-percent`} type="number" bind:value={equivalenceValues.perc} class="text-right tabular-nums" />
+					<Input id={`${prefix}-eq-percent`} step="any" type="number" bind:value={equivalenceValues.perc} class="text-right tabular-nums" />
 					<span class="text-sm text-muted-foreground">%</span>
 				</div>
 			</div>
 			{@render equivalenceTable(equivalence.percent, 'Flat needed', '% needed')}
 		</Tabs.Content>
-		<Tabs.Content value="critical" class="mt-4 space-y-4">
-			<div class="max-w-56 space-y-2">
-				<Label for={`${prefix}-eq-critical`}>Critical Damage</Label>
-				<Input id={`${prefix}-eq-critical`} type="number" bind:value={equivalenceValues.critical} class="text-right tabular-nums" />
+		<Tabs.Content value="critical" class="mt-3 flex flex-col gap-4">
+			<div class="equivalence-input">
+				<Label for={`${prefix}-eq-critical`}>Critical damage</Label>
+				<Input id={`${prefix}-eq-critical`} step="any" type="number" bind:value={equivalenceValues.critical} class="text-right tabular-nums" />
 			</div>
-			{@render equivalenceTable(equivalence.critical, 'Equivalent to', '%')}
+			{@render equivalenceTable(equivalence.critical, 'Flat needed', '% needed')}
 		</Tabs.Content>
 	</Tabs.Tabs>
 {/snippet}
@@ -3604,7 +3260,7 @@
 	valueHeading: string,
 	percentHeading: string
 )}
-	<div class="rune-table overflow-hidden border">
+	<div class="equivalence-table overflow-hidden rounded-xl border">
 		<Table.Table>
 			<Table.TableHeader>
 				<Table.TableRow>
@@ -3616,9 +3272,9 @@
 			<Table.TableBody>
 				{#each STAT_KEYS as key (key)}
 					<Table.TableRow>
-						<Table.TableCell>{STAT_LABELS[key]}</Table.TableCell>
-						<Table.TableCell class="text-right font-mono text-xs">{values[key][0]}</Table.TableCell>
-						<Table.TableCell class="text-right font-mono text-xs">{values[key][1]}</Table.TableCell>
+						<Table.TableCell>{statLabels[key]}</Table.TableCell>
+						<Table.TableCell class="text-right tabular-nums">{equivalentValue(values[key][0])}</Table.TableCell>
+						<Table.TableCell class="text-right tabular-nums">{equivalentValue(values[key][1])}</Table.TableCell>
 					</Table.TableRow>
 				{/each}
 			</Table.TableBody>

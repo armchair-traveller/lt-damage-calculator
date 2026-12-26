@@ -9,7 +9,6 @@
 	} from 'jazz-tools/svelte';
 	import { ModeWatcher } from 'mode-watcher';
 	import './layout.css';
-	import favicon from '$lib/assets/favicon.ico';
 	import { setJazzAuthContext } from '$lib/jazz-auth-context.js';
 	import { jazzEnvironment, JAZZ_USER_BRANCH } from '$lib/jazz-runtime-config.js';
 
@@ -44,6 +43,5 @@
 	});
 </script>
 
-<svelte:head><link rel="icon" href={favicon} /></svelte:head>
 <ModeWatcher />
 {@render children()}

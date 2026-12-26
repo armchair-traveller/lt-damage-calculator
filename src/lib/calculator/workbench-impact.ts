@@ -79,15 +79,15 @@ function singleStatChanges(stats: UiStats, key: StatKey): UiStats {
 	return changes;
 }
 
-export function buildWorkbenchImpactRows(state: CalculatorState): WorkbenchImpactRow[] {
+export function buildWorkbenchImpactRows(state: CalculatorState, buffed = true): WorkbenchImpactRow[] {
 	return STAT_KEYS.map((key) => {
 		const scopedReport = calculateDashboard({
 			...state,
 			statsA: singleStatChanges(state.statsA, key),
 			statsB: singleStatChanges(state.statsB, key)
 		});
-		const aImpact = scopedReport.raw.buffedIncreaseA.avg;
-		const bImpact = scopedReport.raw.buffedIncreaseB.avg;
+		const aImpact = (buffed ? scopedReport.raw.buffedIncreaseA : scopedReport.raw.increaseA).avg;
+		const bImpact = (buffed ? scopedReport.raw.buffedIncreaseB : scopedReport.raw.increaseB).avg;
 		const delta = aImpact - bImpact;
 		const hasInput =
 			isNonZeroValue(state.statsA[key][0]) ||
@@ -121,7 +121,7 @@ function singleCellChanges(stats: UiStats, key: StatKey, index: 0 | 1): UiStats 
 	return changes;
 }
 
-export function buildWorkbenchCellImpacts(state: CalculatorState): WorkbenchCellImpact[] {
+export function buildWorkbenchCellImpacts(state: CalculatorState, buffed = true): WorkbenchCellImpact[] {
 	const panels = [
 		{ panelId: 'a', stats: state.statsA },
 		{ panelId: 'b', stats: state.statsB }
@@ -147,8 +147,8 @@ export function buildWorkbenchCellImpacts(state: CalculatorState): WorkbenchCell
 					index,
 					value:
 						panelId === 'a'
-							? scopedReport.raw.buffedIncreaseA.avg
-							: scopedReport.raw.buffedIncreaseB.avg
+							? (buffed ? scopedReport.raw.buffedIncreaseA : scopedReport.raw.increaseA).avg
+							: (buffed ? scopedReport.raw.buffedIncreaseB : scopedReport.raw.increaseB).avg
 				});
 			}
 		}

@@ -4,7 +4,11 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { jazzSvelteKit } from 'jazz-tools/dev/sveltekit';
 
 export default defineConfig(({ mode }) => ({
-	plugins: [...(mode === 'test' ? [] : [jazzSvelteKit()]), tailwindcss(), sveltekit()],
+	plugins: [
+		...(mode === 'test' ? [] : [jazzSvelteKit({ inspector: process.env.JAZZ_INSPECTOR === 'true' })]),
+		tailwindcss(),
+		sveltekit()
+	],
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

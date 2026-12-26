@@ -17,6 +17,12 @@ npm install
 npm run dev
 ```
 
+The local Jazz inspector is opt-in to keep the mobile toolbar clear. Use `JAZZ_INSPECTOR=true npm run dev` to enable it.
+
+To try a comparison, open the build title menu and choose **Open example build**. This adds a separate Rainia draft. Use **/** to find a stat, **Enter** to move down a column and **Shift + Enter** to go back.
+
+See [artwork and usage notes](docs/chibi-art.md) for the Korean LaTale images.
+
 ## Verification
 
 ```sh
