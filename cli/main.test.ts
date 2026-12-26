@@ -119,6 +119,32 @@ test('Terror Knight scores net status at the Nova rate but keeps the full item a
 	assert.deepEqual(equipped.settings, original.settings);
 });
 
+test('TK ranks a STR Ratio swap using Fight Arena and equips the actual points', async (t) => {
+	const { invoke, run, seed } = sandbox(t);
+	seed();
+	const original = invoke('update', '{"class":"Terror Knight","slots":{"ring":{"ratio":2}}}');
+	const choice = invoke('compare', JSON.stringify({
+		slot: 'ring', options: { ratio: { 'STR Ratio': '3%' }, crit: { ratio: 2, cdmg: 10 } }
+	}));
+	assert.equal(choice.ratioEstimate.cdmgPerRatio, 8.4);
+	assert.equal(choice.statusEstimate, undefined);
+	assert.deepEqual(choice.winners.avg, ['crit']);
+	assert.deepEqual(invoke('last'), choice);
+	const { envelope: { state } } = await decodeSnapshotHash(run(['snapshot', '{"last":true}']));
+	assert.deepEqual(toNumericStats(state.statsA).ratio, [1, 0]);
+	const other = invoke('rerun', '{"class":"Archmage"}');
+	assert.equal(other.ratioEstimate, undefined);
+	assert.deepEqual(other.winners.avg, ['ratio']);
+	const back = invoke('rerun', '{"class":"Terror Knight"}');
+	assert.deepEqual(back.winners.avg, ['crit']);
+	invoke('equip', back.comparison.id, 'ratio');
+	const equipped = invoke('show');
+	assert.deepEqual(equipped.slots.ring, { ratio: [3, 0] });
+	assert.equal(Number(equipped.stats.ratio[0]), Number(original.stats.ratio[0]) + 1);
+	assert.equal(Math.round(equipped.damage.avg), choice.ranking[1].avgDamage);
+	assert.deepEqual(equipped.stats.critical, original.stats.critical);
+});
+
 test('site comparison snapshots carry net deltas and context, import discards scratch', async (t) => {
 	const { run, invoke, seed } = sandbox(t);
 	const original = seed();

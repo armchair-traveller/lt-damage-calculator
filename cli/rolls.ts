@@ -5,6 +5,7 @@ import {
 const aliases = new Map<string, StatKey>([
 	['str', 'strength'], ['int', 'strength'], ['magic', 'strength'],
 	['atk', 'attack'], ['intensity', 'attack'],
+	['strratio', 'ratio'], ['strengthratio', 'ratio'], ['strength/magicratio', 'ratio'],
 	[normalizeKey('cdmg'), 'critical'], ['crit', 'critical'], ['critdamage', 'critical'],
 	['min', 'minimum'], ['mindamage', 'minimum'], ['max', 'maximum'], ['maxdamage', 'maximum'],
 	['normaladd', 'normalAdded'], ['normaladdeddamage', 'normalAdded'],

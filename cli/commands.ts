@@ -8,10 +8,11 @@ import { checkKeys, comparisonContext, configure, CONTEXT_KEYS, nameOf, record, 
 import { verifiedEquivalents } from './equivalence.ts';
 import { snapshot } from './portable.ts';
 import {
-	applyDelta, compare, deltaFromTotals, parseStats, patchTotals, scoredDelta, statusEstimate, subtractStats,
+	applyDelta, compare, deltaFromTotals, parseStats, patchTotals, subtractStats,
 	validateState, type Stats
 } from './stats.ts';
 import { update, type Build, type Loadout } from './storage.ts';
+import { scoredDelta, tkEstimates } from './tk-estimates.ts';
 
 const revision = String(SNAPSHOT_FORMULA_VERSION);
 
@@ -166,12 +167,12 @@ export function equivalence(build: Build, input: Input) {
 	}
 	const [critical, multiplier] = input.cdmg === undefined ? [0, 0] : parseStats({ cdmg: input.cdmg }).critical!;
 	if (multiplier) throw new Error('Use delta to specify Final CDMG.');
-	const estimate = statusEstimate(state);
+	const estimates = tkEstimates(state);
 	let perc = input.percent === undefined ? 1 : input.percent;
 	if (input.delta !== undefined) {
 		const delta = parseStats(input.delta);
 		applyDelta(state, delta);
-		const statsA = makeUiStats(scoredDelta(delta, estimate), true);
+		const statsA = makeUiStats(scoredDelta(delta, estimates), true);
 		perc = calculateDashboard({ ...state, statsA }).raw.buffedIncreaseA.avg * 100;
 	}
 	if (typeof perc !== 'number' || !Number.isFinite(perc)) throw new Error('Expected a finite percent.');
@@ -180,8 +181,8 @@ export function equivalence(build: Build, input: Input) {
 	const tables = calculateEquivalenceTables(state, { perc, critical });
 	const gainPct = byCrit ? tables.criticalIncrease : perc;
 	if (!Number.isFinite(gainPct)) throw new Error('Cannot calculate a gain for these stats.');
-	return { ...info(build, state), gainPct, ...(estimate && { statusEstimate: estimate }),
-		equivalents: verifiedEquivalents(state, gainPct, byCrit ? tables.critical : tables.percent, estimate) };
+	return { ...info(build, state), gainPct, ...estimates,
+		equivalents: verifiedEquivalents(state, gainPct, byCrit ? tables.critical : tables.percent, estimates) };
 }
 
 export async function buildSnapshot(build: Build, input: Input) {

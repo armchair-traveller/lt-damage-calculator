@@ -42,7 +42,7 @@ test('Nova status and flat CDMG agree in both directions, including losses and m
 	assert.equal(equivalence(build, { delta: { status: 60, cdmg: 5 } }).equivalents.critical[0], '15.00');
 });
 
-test('only TK status is discounted, and weighting still excludes bosses', () => {
+test('only TK status and ratio are discounted, and status still excludes bosses', () => {
 	const current = emptyLoadout();
 	current.state = configure(current.state, { class: 'Terror Knight' });
 	const build = { name: 'TK', current, history: [] };
@@ -50,9 +50,13 @@ test('only TK status is discounted, and weighting still excludes bosses', () => 
 	const native = equivalents({ ...state, selectedClassPreset: null }, 1);
 	const adjusted = equivalents(state, 1);
 	assert.ok(Number(adjusted.abnormal[0]) > Number(native.abnormal[0]));
-	assert.deepEqual({ ...adjusted, abnormal: native.abnormal }, native);
+	assert.ok(Number(adjusted.ratio[0]) > Number(native.ratio[0]));
+	assert.deepEqual({ ...adjusted, abnormal: native.abnormal, ratio: native.ratio }, native);
 	const soft = configure(state, { settings: { target: 'soft' } });
-	assert.deepEqual(equivalents(soft, 1), equivalents({ ...soft, selectedClassPreset: null }, 1));
+	const softNative = equivalents({ ...soft, selectedClassPreset: null }, 1);
+	const softAdjusted = equivalents(soft, 1);
+	assert.deepEqual(softAdjusted.abnormal, softNative.abnormal);
+	assert.ok(Number(softAdjusted.ratio[0]) > Number(softNative.ratio[0]));
 	const status = (bossWeight: number) => equivalence(build, {
 		delta: { status: 60 }, settings: { bossWeight }
 	});
@@ -63,6 +67,49 @@ test('only TK status is discounted, and weighting still excludes bosses', () => 
 	assert.equal(equivalence(build, { cdmg: 1, settings: { target: 'soft', bossWeight: 0 } })
 		.equivalents.abnormal[0], '5.00');
 	assert.ok(status(0.4).gainPct > status(0.5).gainPct);
+});
+
+test('Fight Arena STR Ratio matches flat CDMG in both directions and stacks with Nova status', () => {
+	const current = emptyLoadout();
+	current.state = configure(current.state, { class: 'Terror Knight' });
+	// With minimum capped, the original CDMG estimate and the calibrated one
+	// can round to the same gain percentage despite requiring different points.
+	current.state.stats.minimum = ['7800', '34'];
+	current.state.stats.abnormal = ['450', '0'];
+	const build = { name: 'TK', current, history: [] };
+	for (const bossWeight of [0, 0.5, 1]) {
+		const settings = { bossWeight };
+		const result = equivalence(build, { settings, delta: { 'STR Ratio': '+1%' } });
+		const reverse = equivalence(build, { settings, cdmg: 8.4 });
+		assert.equal(result.ratioEstimate?.model, 'Fight Arena');
+		assert.equal(result.equivalents.critical[0], '8.40');
+		assert.equal(reverse.equivalents.ratio[0], '1.00');
+		assert.ok(Math.abs(result.gainPct - reverse.gainPct) < 1e-10);
+	}
+	assert.equal(equivalence(build, { delta: { ratio: -2 } }).equivalents.critical[0], '-16.80');
+	assert.equal(equivalence(build, { cdmg: -168 }).equivalents.ratio[0], '-');
+	const delta = { status: 60, ratio: 1 };
+	const result = equivalence(build, { delta });
+	const comparison = runComparison(build, { options: { mixed: delta, crit: { cdmg: 20 } } });
+	assert.equal(comparison.statusEstimate?.statusPerCdmg, 6);
+	assert.equal(comparison.ratioEstimate?.cdmgPerRatio, 8.4);
+	assert.deepEqual(comparison.winners.avg, ['crit']);
+	assert.equal(comparison.ranking[1].gainPct.avg, Number(result.gainPct.toFixed(5)));
+	// Ratio changes the base that status multiplies, so the combination has a small extra gain.
+	assert.equal(result.equivalents.critical[0], '18.41');
+});
+
+test('a low native ratio value stays low, independent of the status discount', () => {
+	const current = emptyLoadout();
+	current.state = configure(current.state, { class: 'Terror Knight' });
+	current.state.stats.strength = ['500000', '100'];
+	const build = { name: 'TK', current, history: [] };
+	const result = equivalence(build, { delta: { ratio: 1 } });
+	assert.equal(result.ratioEstimate, undefined);
+	assert.ok(result.statusEstimate);
+	assert.ok(Number(result.equivalents.critical[0]) < 8.4);
+	const raw = calculateDashboard({ ...current.state, statsA: makeUiStats({ ratio: [1, 0] }) });
+	assert.equal(result.gainPct, raw.raw.buffedIncreaseA.avg * 100);
 });
 
 test('leaves accurate site estimates and unavailable markers intact', () => {

@@ -1,12 +1,13 @@
 import {
 	calculateDashboard, makeUiStats, STAT_KEYS, type CalculatorState, type StatKey
 } from '../src/lib/calculator/model.ts';
-import { applyDelta, scoredDelta, statusEstimate, type Stats } from './stats.ts';
+import { applyDelta, type Stats } from './stats.ts';
+import { scoredDelta, tkEstimates } from './tk-estimates.ts';
 
 type Table = Record<StatKey, [string, string]>;
 
 export function verifiedEquivalents(
-	state: CalculatorState, gainPct: number, table: Table, estimate = statusEstimate(state)
+	state: CalculatorState, gainPct: number, table: Table, estimates = tkEstimates(state)
 ): Table {
 	const sign = Math.sign(gainPct);
 	const target = Math.abs(gainPct);
@@ -19,13 +20,16 @@ export function verifiedEquivalents(
 
 		const delta = (value: number): Stats => ({ [key]: column ? [0, value] : [value, 0] });
 		function gain(value: number) {
-			const statsA = makeUiStats(scoredDelta(delta(value), estimate));
+			const statsA = makeUiStats(scoredDelta(delta(value), estimates));
 			return calculateDashboard({ ...state, statsA }).raw.buffedIncreaseA.avg * 100;
 		}
 
-		// Keep the site's answer when it reproduces the displayed gain. For tiny targets
-		// comparing rounded percentages could mistake a capped stat for a useful one.
-		if ((key === 'abnormal' && estimate) || target < 0.01 || gain(amount).toFixed(2) !== gainPct.toFixed(2)) {
+		// Resolve both sides of a live estimate in stat units. Different amounts
+		// of flat CDMG can give the same gain rounded to two decimal places.
+		const calibrated = (key === 'abnormal' && estimates.statusEstimate)
+			|| (key === 'ratio' && estimates.ratioEstimate)
+			|| (key === 'critical' && column === 0 && (estimates.statusEstimate || estimates.ratioEstimate));
+		if (calibrated || target < 0.01 || gain(amount).toFixed(2) !== gainPct.toFixed(2)) {
 			// A single stat's contribution is monotone, but it can plateau or change slope.
 			// Find a bracket then bisect it using the calculator itself, in either direction.
 			function reaches(n: number) {

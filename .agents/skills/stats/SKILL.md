@@ -27,7 +27,10 @@ Ask about unreadable lines only when they could change the pick. Give any reliab
 
 **Lead with the pick and gain.** Default to the saved build’s weighted `gainPct.avg` unless the question specifies another metric. Use original labels and `winners` for ties. If `keepCurrent` is true, no option meaningfully improves the weighted result. Briefly flag boss/normal reversals and relevant warnings.
 
-**Terror Knight only.** Enter Status Effect Damage as shown. The CLI already applies the [Nova estimate](../../../docs/cli.md#terror-knight-status-damage) to gains and equivalences. Use `statusEstimate.statusPerCdmg` for the current mix when present. Nova defaults to 6 Status per flat CDMG at 50/50. The 5:1 minimum for heavier mobbing is provisional. Bosses get zero benefit.
+**Terror Knight only.** Enter Status Effect Damage and STR Ratio as shown. The CLI already discounts both in gains and equivalences. Keep STR Ratio separate from the ordinary STR multiplier. When either estimate matters, explain that `$stats` should be more accurate for these runs because it uses [live TK damage tests](../../../docs/cli.md#terror-knight-live-damage-tests). The site uses the original formula.
+
+- **Nova** gave about 1 flat CDMG per 6 Status at 50/50. Use `statusEstimate.statusPerCdmg` for the current mix when present. The 5:1 minimum for heavier mobbing is provisional. Bosses get zero benefit.
+- **Fight Arena** gave about 8.4 flat CDMG per +1% STR Ratio. The CLI keeps a lower native value if applicable.
 
 **Follow-ups.** `./lt rerun '{"id":"ID","options":{"B":{"atk":"6%"}},"settings":{"bossWeight":1}}'` replaces B in full and keeps the other options. Use the intended `comparison.id`. Each build shares one last comparison across chats. If it changed, recover the intended inputs before continuing. Start unrelated questions with `compare` and drop temporary overrides.
 

@@ -18,6 +18,8 @@ import {
 } from './stats.ts';
 
 test('maps shortcuts, labels and signed multipliers without mistaking amp for a multiplier', () => {
+	assert.deepEqual(parseStats({ STR: '1%', 'STR Ratio': '1%' }), { strength: [0, 1], ratio: [1, 0] });
+	assert.deepEqual(parseStats({ 'Strength Ratio': '-2%' }), { ratio: [-2, 0] });
 	assert.deepEqual(parseStats({
 		CDMG: 50, atk: '+5%', str: [-100, 2], boss_amp: '-3.5%', 'Status Damage': '+7'
 	}), {
