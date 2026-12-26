@@ -151,7 +151,7 @@
 		setLiveBuildPinned,
 		stopLiveBuild
 	} from '#lib/live-builds/client.js';
-	import type { LiveBuildResource } from '#lib/live-builds/contracts.js';
+	import type { LiveBuildListItem, LiveBuildResource } from '#lib/live-builds/contracts.js';
 	import {
 		collaborationTargetLabel,
 		collaborationTargetPanel,
@@ -231,9 +231,16 @@
 		{ key: 'aF', label: 'Skill', id: 'af', target: 'skill-factor' }
 	] as const;
 
+	function selectBuildsTab(tab: BuildsSharingTab) {
+		buildsSharingTab = tab;
+		if (tab === 'backup' && recoveredLiveSharesStatus === 'idle') {
+			void refreshRecoveredLiveShares();
+		}
+	}
+
 	function openBuilds(tab: BuildsSharingTab) {
 		clearBackupStatus();
-		buildsSharingTab = tab;
+		selectBuildsTab(tab);
 		buildsSharingOpen = true;
 	}
 
@@ -280,7 +287,7 @@
 	let snapshotInputsLoaded = $state(false);
 	let snapshotUrl = $state<string | null>(null);
 	let recoveryPhrase = $state<string | null>(null);
-	let recoveredLiveBuilds = $state.raw<LiveBuildResource[]>([]);
+	let recoveredLiveBuilds = $state.raw<LiveBuildListItem[]>([]);
 	let recoveredLiveSharesStatus = $state<RecoveredLiveSharesStatus>('idle');
 	let recoveredLiveSharesError = $state<string | null>(null);
 	let storageError = $state<string | null>(null);
@@ -605,10 +612,8 @@
 		}
 		if (window.sessionStorage.getItem(RECOVERY_CONTINUATION_KEY)) {
 			window.sessionStorage.removeItem(RECOVERY_CONTINUATION_KEY);
-			buildsSharingTab = 'backup';
-			buildsSharingOpen = true;
+			openBuilds('backup');
 		}
-		if (jazzAuth.configured) void refreshRecoveredLiveShares();
 		return () => clearTimeout(backupTimer);
 	});
 
@@ -900,7 +905,7 @@
 	}
 
 	async function refreshRecoveredLiveShares() {
-		if (!jazzAuth.configured) return;
+		if (!jazzAuth.configured || recoveredLiveSharesStatus === 'loading') return;
 		recoveredLiveSharesStatus = 'loading';
 		recoveredLiveSharesError = null;
 		try {
@@ -2855,7 +2860,7 @@
 <BuildsSharingSheet
 	bind:open={buildsSharingOpen}
 	bind:recoveryDialogOpen
-	bind:activeTab={buildsSharingTab}
+	bind:activeTab={() => buildsSharingTab, selectBuildsTab}
 	builds={buildSummaries}
 	buildName={displayedBuildTitle}
 	activeBuildId={workspaceMode === 'device' ? localLibrary.activeBuildId : liveLocalBuildId}

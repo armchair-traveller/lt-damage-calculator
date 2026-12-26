@@ -170,6 +170,10 @@ describe('Jazz-backed live build lifecycle', () => {
 		await expect(listLiveBuilds(editor)).resolves.toEqual({ builds: [] });
 
 		const restored = await requireLiveBuildActor(await createDeviceRequest({ deviceKey }));
+		const repository = await JazzLiveBuildRepository.open(restored);
+		const rows = await repository.listBuildsByCreator(restored.identity.subject);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).not.toHaveProperty('envelope');
 		const recovered = await listLiveBuilds(restored);
 		expect(recovered.builds).toHaveLength(1);
 		expect(recovered.builds[0]).toMatchObject({
@@ -179,20 +183,19 @@ describe('Jazz-backed live build lifecycle', () => {
 		});
 		expect(Object.keys(recovered.builds[0]).sort()).toEqual([
 			'expiresAt',
-			'formulaRevision',
 			'lastEditedAt',
 			'pinned',
 			'publicSlug',
 			'revision',
 			'role',
-			'snapshot',
-			'stateVersion',
 			'title'
 		]);
 
-		const attackBefore = recovered.builds[0].snapshot.state.stats.attack[0];
-		const patched = await patchLiveBuild(created.build.publicSlug, creator, {
-			baseRevision: recovered.builds[0].revision,
+		const attached = await getLiveBuild(recovered.builds[0].publicSlug, restored);
+		expect(attached).toEqual(created.build);
+		const attackBefore = attached.snapshot.state.stats.attack[0];
+		const patched = await patchLiveBuild(attached.publicSlug, restored, {
+			baseRevision: attached.revision,
 			changes: [{ path: '/state/stats/attack/0', before: attackBefore, after: '54321' }]
 		});
 		expect(patched).toMatchObject({ revision: 2, role: 'creator' });

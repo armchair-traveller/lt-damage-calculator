@@ -26,6 +26,11 @@ export type LiveBuildResource = {
 	role: 'viewer' | 'editor' | 'creator';
 };
 
+export type LiveBuildListItem = Pick<
+	LiveBuildResource,
+	'publicSlug' | 'title' | 'revision' | 'pinned' | 'lastEditedAt' | 'expiresAt' | 'role'
+>;
+
 export type LiveBuildLinks = {
 	viewUrl: string;
 	editUrl?: string;
@@ -47,7 +52,7 @@ export type LiveBuildResponse = {
 };
 
 export type ListLiveBuildsResponse = {
-	builds: LiveBuildResource[];
+	builds: LiveBuildListItem[];
 };
 
 export type RedeemLiveBuildEditRequest = {

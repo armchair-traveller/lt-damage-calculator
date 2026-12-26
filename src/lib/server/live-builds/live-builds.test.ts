@@ -100,18 +100,15 @@ describe('live build envelopes', () => {
 });
 
 describe('owned live build discovery', () => {
-	it('returns only the actor\'s active builds with newest edits first', async () => {
+	it('lists active owned builds newest first without decoding their snapshot bytes', async () => {
 		const actor = await requireLiveBuildActor(await createDeviceRequest());
 		const actorId = actor.identity.subject;
 		const now = new Date('2026-02-01T00:00:00.000Z');
-		const envelope = encodeStoredEnvelope(
-			createSnapshotEnvelope({ title: 'Recovered build', state: createDefaultState() })
-		);
+		// The empty envelopes in these rows would fail if listing tried to decode them.
 		const older = {
 			...cleanupCandidate(11),
 			creator_id: actorId,
 			title: 'Older active build',
-			envelope,
 			lastEditedAt: new Date('2026-01-10T00:00:00.000Z'),
 			expiresAt: new Date('2026-02-09T00:00:00.000Z')
 		};
@@ -119,7 +116,6 @@ describe('owned live build discovery', () => {
 			...cleanupCandidate(12),
 			creator_id: actorId,
 			title: 'Newest active build',
-			envelope,
 			lastEditedAt: new Date('2026-01-20T00:00:00.000Z'),
 			expiresAt: new Date('2026-02-19T00:00:00.000Z')
 		};
@@ -127,7 +123,6 @@ describe('owned live build discovery', () => {
 			...cleanupCandidate(13),
 			creator_id: actorId,
 			title: 'Pinned active build',
-			envelope,
 			pinned: true,
 			lastEditedAt: new Date('2026-01-15T00:00:00.000Z'),
 			expiresAt: new Date('2026-01-01T00:00:00.000Z')
@@ -136,7 +131,6 @@ describe('owned live build discovery', () => {
 			...cleanupCandidate(14),
 			creator_id: actorId,
 			title: 'Expired build',
-			envelope: new Uint8Array(),
 			lastEditedAt: new Date('2026-01-25T00:00:00.000Z'),
 			expiresAt: now
 		};
@@ -144,7 +138,6 @@ describe('owned live build discovery', () => {
 			...cleanupCandidate(15),
 			title: 'Someone else\'s build',
 			creator_id: 'someone-else',
-			envelope: new Uint8Array(),
 			lastEditedAt: new Date('2026-01-30T00:00:00.000Z'),
 			expiresAt: new Date('2026-03-01T00:00:00.000Z')
 		};

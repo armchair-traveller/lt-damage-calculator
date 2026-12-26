@@ -58,7 +58,9 @@ describe('GET /api/live-builds', () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get('cache-control')).toBe('private, no-store');
 		expect(body.builds).toHaveLength(1);
-		expect(body.builds[0]).toMatchObject({ title: 'Recovered build', role: 'creator' });
-		expect(body.builds[0]).not.toHaveProperty('editSecret');
+		const { publicSlug, title, revision, pinned, lastEditedAt, expiresAt } = (await created.json()).build;
+		expect(body.builds[0]).toEqual({
+			publicSlug, title, revision, pinned, lastEditedAt, expiresAt, role: 'creator'
+		});
 	});
 });

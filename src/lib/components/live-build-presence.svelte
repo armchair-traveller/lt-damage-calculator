@@ -51,17 +51,10 @@
 	let ownPresence = $state.raw<OwnPresence | null>(null);
 	let staleClock = $state(Date.now());
 
+	// Expire rows locally. A moving timestamp filter would reopen the subscription every tick.
 	const presenceRows = new QuerySubscription(() =>
 		app.liveBuildPresence
-			.where({
-				build_id: buildId,
-				generation,
-				visible: true,
-				$updatedAt: {
-					gte: new Date(staleClock - COLLABORATION_STALE_AFTER_MS),
-					lte: new Date(staleClock + COLLABORATION_STALE_AFTER_MS)
-				}
-			})
+			.where({ build_id: buildId, generation, visible: true })
 			.select('*', '$updatedAt')
 			.orderBy('$updatedAt', 'desc')
 			.limit(128)

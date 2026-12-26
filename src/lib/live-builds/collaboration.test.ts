@@ -75,6 +75,17 @@ describe('anonymous collaboration identity', () => {
 });
 
 describe('aggregateCollaborationParticipants', () => {
+	it('ages out a participant without receiving another subscription update', () => {
+		const updatedAt = 100_000;
+		const rows = [presence({ $updatedAt: new Date(updatedAt) })];
+		const at = (now: number) =>
+			aggregateCollaborationParticipants(rows, {
+				slug: 'build', selfUserId: null, selfRole: 'viewer', now
+			});
+		expect(at(updatedAt)).toHaveLength(1);
+		expect(at(updatedAt + COLLABORATION_STALE_AFTER_MS + 1)).toEqual([]);
+	});
+
 	it('groups duplicate sessions by Jazz identity and uses the newest editing target', () => {
 		const participants = aggregateCollaborationParticipants(
 			[

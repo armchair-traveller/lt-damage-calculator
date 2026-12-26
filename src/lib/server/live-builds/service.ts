@@ -6,6 +6,7 @@ import type {
 	JsonValue,
 	ListLiveBuildsResponse,
 	LiveBuildLinks,
+	LiveBuildListItem,
 	LiveBuildResource,
 	PatchLiveBuildRequest,
 	RedeemLiveBuildEditResponse,
@@ -17,7 +18,7 @@ import { createEditSecret, createPublicSlug, editSecretMatches, hashEditSecret }
 import { decodeStoredEnvelope, encodeStoredEnvelope, normalizeLiveBuildTitle, normalizeSnapshotEnvelope } from './envelope.js';
 import { LiveBuildError, badRequest } from './errors.js';
 import { applyLiveBuildChanges, parsePatchChanges } from './json-patch.js';
-import { JazzLiveBuildRepository, withLiveBuildTransaction } from './repository.js';
+import { JazzLiveBuildRepository, type OwnedBuildSummary, withLiveBuildTransaction } from './repository.js';
 
 export const LIVE_BUILD_TTL_DAYS = 30;
 export const MAX_ACTIVE_LIVE_BUILDS = 20;
@@ -51,7 +52,7 @@ function expirationFrom(now: Date): Date {
 	return new Date(now.getTime() + LIVE_BUILD_TTL_DAYS * 24 * 60 * 60 * 1000);
 }
 
-function isExpired(build: LiveBuild, now = new Date()): boolean {
+function isExpired(build: Pick<LiveBuild, 'pinned' | 'expiresAt'>, now = new Date()): boolean {
 	return !build.pinned && build.expiresAt !== null && build.expiresAt.getTime() <= now.getTime();
 }
 
@@ -92,18 +93,24 @@ function buildWithUpdate(build: LiveBuild, update: Partial<LiveBuild>): LiveBuil
 	return { ...build, ...update };
 }
 
-function resource(build: LiveBuild, role: LiveBuildRole): LiveBuildResource {
+function listItem(build: OwnedBuildSummary, role: LiveBuildRole): LiveBuildListItem {
 	return {
 		publicSlug: build.publicSlug,
 		title: build.title,
-		snapshot: decodeStoredEnvelope(build.envelope),
-		stateVersion: build.stateVersion,
-		formulaRevision: build.formulaRevision,
 		revision: build.revision,
 		pinned: build.pinned,
 		lastEditedAt: build.lastEditedAt.toISOString(),
 		expiresAt: build.expiresAt?.toISOString() ?? null,
 		role
+	};
+}
+
+function resource(build: LiveBuild, role: LiveBuildRole): LiveBuildResource {
+	return {
+		...listItem(build, role),
+		snapshot: decodeStoredEnvelope(build.envelope),
+		stateVersion: build.stateVersion,
+		formulaRevision: build.formulaRevision
 	};
 }
 
@@ -212,7 +219,7 @@ export async function listLiveBuilds(
 			right.lastEditedAt.getTime() - left.lastEditedAt.getTime() ||
 			left.publicSlug.localeCompare(right.publicSlug)
 	);
-	return { builds: activeOwnedBuilds.map((build) => resource(build, 'creator')) };
+	return { builds: activeOwnedBuilds.map((build) => listItem(build, 'creator')) };
 }
 
 export async function getLiveBuild(slug: string, actor: PublicSession | null): Promise<LiveBuildResource> {
@@ -236,28 +243,29 @@ export async function redeemLiveBuildEdit(
 		const actorId = actor.identity.subject;
 		const build = await requireBuild(repository, slug);
 		assertAvailable(build);
-		const capability = await repository.findCapability(build.id, build.editGeneration);
+		const creator = build.creator_id === actorId;
+		const [capability, editors] = await Promise.all([
+			repository.findCapability(build.id, build.editGeneration),
+			creator ? [] : repository.listEditorsForGeneration(build.id, build.editGeneration)
+		]);
 		if (!capability || !editSecretMatches(editSecret, capability.secretHash)) {
 			throw new LiveBuildError(403, 'forbidden', 'This edit link is invalid or has been replaced.');
 		}
-		if (build.creator_id !== actorId) {
-			const existingEditor = await repository.findEditor(build.id, actorId, build.editGeneration);
-			if (!existingEditor) {
-				const editors = await repository.listActiveEditorsForGeneration(
-					build.id,
-					build.editGeneration
+		if (!creator) {
+			const existing = editors.find((editor) => editor.user_id === actorId);
+			if (
+				(!existing || existing.revoked) &&
+				editors.filter((editor) => !editor.revoked).length >= MAX_LIVE_BUILD_EDITORS_PER_GENERATION
+			) {
+				throw new LiveBuildError(
+					429,
+					'quota_exceeded',
+					`This live build already has ${MAX_LIVE_BUILD_EDITORS_PER_GENERATION} editors for its current edit link.`
 				);
-				if (editors.length >= MAX_LIVE_BUILD_EDITORS_PER_GENERATION) {
-					throw new LiveBuildError(
-						429,
-						'quota_exceeded',
-						`This live build already has ${MAX_LIVE_BUILD_EDITORS_PER_GENERATION} editors for its current edit link.`
-					);
-				}
 			}
-			await repository.grantEditor(build.id, actorId, build.editGeneration, new Date());
+			repository.grantEditor(build.id, actorId, build.editGeneration, existing);
 		}
-		const role = build.creator_id === actorId ? 'creator' : 'editor';
+		const role = creator ? 'creator' : 'editor';
 		return { build: resource(build, role), role };
 	});
 }

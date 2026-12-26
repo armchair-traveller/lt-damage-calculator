@@ -9,6 +9,28 @@ Browsers use the Jazz thin client through `/api/jazz` on the calculator’s own 
 drafts stay in the calculator’s local library. Jazz streams query results without storing
 another local copy of the shared build. The HTTP API verifies the device proof for protected
 operations. Clients can write only their own presence rows for a current build generation.
+Vercel uses the SDK's WebSocket handlers. An offline participant ages out locally without
+restarting the subscription. Opening Backup requests the owner's list of share summaries.
+Attaching a share fetches its current snapshot and checks ownership again.
+
+## Cloud migration and recovery
+
+Production uses the `lt-damage-calculator-beta` Jazz Cloud app. The original
+`lt-damage-calculator` app is the alpha.53 archive. Leave it disconnected from the live site
+and scheduled cleanup. Its historical versions, deleted records and original Jazz account
+metadata remain there. An application-level export cannot recreate that history in another
+core. Never import deleted shares as active rows or reactivate old edit links.
+
+The cutover compared all four tables in the alpha `prod` environment on branch `main`
+with the beta core. Only active rows are eligible for transfer. The pre-cutover encrypted
+JSON export also includes deleted rows, separated from the active set. Keep backups and
+keys outside the repository. Preserve UUIDs, foreign keys, raw envelope bytes, timestamps,
+edit generations and ownership subjects when verifying restored data.
+
+The new core assigns its own account UUIDs. Durable grants use the verified device identity
+subject, which stays the same when a browser restores the same key. The original site origin
+must stay stable for access to the device library. Roll back code only to a build compatible
+with the active core. Switching to the alpha archive would lose access to newer edits.
 
 ## Development and schema changes
 
@@ -30,19 +52,18 @@ The SvelteKit backend now authenticates to its core and publishes the generated 
 permissions on startup. A Vercel Preview with no app ID provides local drafts and snapshots only.
 If live sharing is enabled in Preview, give it a separate app and credentials.
 
-Before promoting the first beta build, configure these Vercel settings. The Production build
+Configure these Vercel settings. The Production build
 checks the required live-sharing values. Only `PUBLIC_JAZZ_APP_ID` goes into the browser bundle.
 
 | Setting | Purpose |
 | --- | --- |
-| `PUBLIC_JAZZ_APP_ID` | Keep the existing app ID so the SDK can identify returning devices. Rebuild after changing it. |
-| `JAZZ_SERVER_URL` | Server-only core URL. Move the old `PUBLIC_JAZZ_SERVER_URL` value here, typically `https://v2.sync.jazz.tools/`. |
+| `PUBLIC_JAZZ_APP_ID` | Use the active beta core's app ID to scope device proofs. Rebuild after changing it. |
+| `JAZZ_SERVER_URL` | Server-only core URL, typically `https://v2.sync.jazz.tools/`. |
 | `JAZZ_ADMIN_SECRET` | Store the matching app’s admin credential as a sensitive server variable. The beta SDK requires it at runtime. The previous `JAZZ_BACKEND_SECRET` cannot authorize the beta backend. |
 | `JAZZ_PUBLIC_URLS` | Optional comma-separated absolute browser endpoints to restrict accepted URLs behind a proxy. Include `/api/jazz` on each URL. |
 | `CRON_SECRET` | Keep the production-only credential for the daily cleanup. |
 
-Keep the old settings available to the previous deployment through the rollback window, then
-remove them. Never give preview code the production secret. Keep schema changes compatible with
+Never give preview code the production secret. Keep schema changes compatible with
 the active deployment while a release is in progress.
 
 ## Production releases

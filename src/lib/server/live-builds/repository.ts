@@ -14,6 +14,11 @@ import { getLiveBuildDb } from './jazz-context.js';
 const READ_OPTIONS = { tier: 'remote' as const };
 type Transaction = TransactionScope<'serializable'>;
 
+const OWNED_BUILD_COLUMNS = [
+	'creator_id', 'publicSlug', 'title', 'revision', 'pinned', 'lastEditedAt', 'expiresAt'
+] as const;
+export type OwnedBuildSummary = Pick<LiveBuild, (typeof OWNED_BUILD_COLUMNS)[number]>;
+
 export type LiveBuildUpdate = Partial<
 	Pick<
 		LiveBuildInsert,
@@ -40,8 +45,11 @@ export class JazzLiveBuildRepository {
 		return this.db.one(app.liveBuilds.where({ publicSlug }), READ_OPTIONS);
 	}
 
-	async listBuildsByCreator(creatorId: string): Promise<LiveBuild[]> {
-		return this.db.all(app.liveBuilds.where({ creator_id: creatorId }), READ_OPTIONS);
+	async listBuildsByCreator(creatorId: string): Promise<OwnedBuildSummary[]> {
+		return this.db.all(
+			app.liveBuilds.where({ creator_id: creatorId }).select(...OWNED_BUILD_COLUMNS),
+			READ_OPTIONS
+		);
 	}
 
 	async findCapability(
@@ -76,12 +84,12 @@ export class JazzLiveBuildRepository {
 		return this.db.all(app.liveBuildEditors.where({ build_id: buildId }), READ_OPTIONS);
 	}
 
-	async listActiveEditorsForGeneration(
+	async listEditorsForGeneration(
 		buildId: string,
 		generation: number
 	): Promise<LiveBuildEditor[]> {
 		return this.db.all(
-			app.liveBuildEditors.where({ build_id: buildId, generation, revoked: false }),
+			app.liveBuildEditors.where({ build_id: buildId, generation }),
 			READ_OPTIONS
 		);
 	}
@@ -137,16 +145,13 @@ export class LiveBuildTransaction extends JazzLiveBuildRepository {
 		return build;
 	}
 
-	async grantEditor(
+	grantEditor(
 		buildId: string,
 		userId: string,
 		generation: number,
-		redeemedAt: Date
-	): Promise<void> {
-		const existing = await this.tx.one(
-			app.liveBuildEditors.where({ build_id: buildId, user_id: userId, generation }),
-			READ_OPTIONS
-		);
+		existing: LiveBuildEditor | undefined
+	): void {
+		const redeemedAt = new Date();
 		if (existing) {
 			this.tx.update(app.liveBuildEditors, existing.id, { revoked: false, redeemedAt });
 			return;
