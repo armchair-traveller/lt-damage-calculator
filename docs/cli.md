@@ -134,6 +134,10 @@ Use `class`, `settings` and `buffs` temporarily with `compare`, `rerun` or `equi
 
 `snapshot` emits a fragment by default. Provide a calculator `url` or set `LTDC_SITE_URL` for a full link. The site accepts two alternatives. Use `labels` to select their A/B order. Snapshots and backups contain calculator data, so share them only with intended readers. The site formats exclude slot memory, history, focus and CLI comparison metadata.
 
-Local data lives in `$LTDC_HOME/builds.json`, defaulting to `$XDG_DATA_HOME/lt-damage-calculator/builds.json` or `~/.local/share/lt-damage-calculator/builds.json`. Copy this file for a complete local backup. A forcibly stopped write can leave `builds.json.lock`. Remove the lock only after confirming that no CLI writer is running.
+Each checkout keeps its library in `.ltdc/builds.json` beside the `lt` script, even when you run it from another directory. Git ignores `.ltdc/`. Copy the file outside the checkout for a complete backup before deleting the checkout or running `git clean -fdx`. Set `LTDC_HOME` to use another directory.
+
+To migrate an older library, copy `$XDG_DATA_HOME/lt-damage-calculator/builds.json` (usually `~/.local/share/lt-damage-calculator/builds.json`) into `.ltdc/` once, if the destination is empty. Run `./lt list` to check the active build. The CLI leaves the old file untouched.
+
+A forcibly stopped write can leave `builds.json.lock`. Remove the lock only after confirming that no CLI writer is running.
 
 The CLI imports the same model, formulas, buffs, targets and snapshot code as the site. It warns when the saved formula revision differs. Saved factors stay unchanged until the class is reapplied. To verify after an update, run `node --import ./cli/register.mjs --test cli/*.test.ts` and, with development dependencies installed, `./node_modules/.bin/tsc -p cli`.

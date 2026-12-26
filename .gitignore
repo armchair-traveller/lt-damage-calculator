@@ -48,3 +48,6 @@ vite.config.ts.timestamp-*
 
 # Local notes
 /research/
+
+# Private CLI builds, undo history and write locks
+/.ltdc/

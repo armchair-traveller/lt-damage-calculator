@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { createDefaultState } from '../src/lib/calculator/model.ts';
 import { addBuild, getBuild, undo, update, withStore, type Build, type Loadout, type Store } from './storage.ts';
 
@@ -23,6 +24,18 @@ async function sandbox(t: TestContext) {
 	});
 	return { dir, file: join(dir, 'builds.json') };
 }
+
+test('the default library follows the CLI checkout regardless of the working directory', async (t) => {
+	const { dir } = await sandbox(t);
+	const storageFile = join(dir, 'cli', 'storage.ts');
+	await mkdir(join(dir, 'cli'), { recursive: true });
+	await copyFile(join(import.meta.dirname, 'storage.ts'), storageFile);
+	process.env.LTDC_HOME = join(dir, '.ltdc');
+	await withStore(true, async (store) => addBuild(store, 'Checkout build', loadout()));
+	delete process.env.LTDC_HOME;
+	const local: typeof import('./storage.ts') = await import(pathToFileURL(storageFile).href);
+	assert.equal(await local.withStore(false, async (store) => store.active), 'Checkout build');
+});
 
 test('named builds and the active selection persist across calls', async (t) => {
 	const { dir, file } = await sandbox(t);

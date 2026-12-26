@@ -1,5 +1,4 @@
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { CalculatorState } from '../src/lib/calculator/model.ts';
 import type { LastComparison } from './commands.ts';
@@ -97,8 +96,7 @@ async function readStore(file: string): Promise<Store> {
 }
 
 export async function withStore<T>(write: boolean, run: (store: Store) => Promise<T>): Promise<T> {
-	const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
-	const dir = process.env.LTDC_HOME || join(dataHome, 'lt-damage-calculator');
+	const dir = process.env.LTDC_HOME || join(import.meta.dirname, '..', '.ltdc');
 	const file = join(dir, 'builds.json');
 	if (!write) return run(await readStore(file));
 
