@@ -5,7 +5,7 @@ import {
 	createSnapshotEnvelope,
 	normalizeSnapshotEnvelope as normalizeCalculatorSnapshot
 } from '#lib/calculator/snapshot-codec.js';
-import type { SnapshotEnvelopeV1 } from '#lib/live-builds/contracts.js';
+import { MAX_LIVE_BUILD_TITLE_LENGTH, type SnapshotEnvelopeV1 } from '#lib/live-builds/contracts.js';
 
 import { LiveBuildError, badRequest } from './errors.js';
 
@@ -15,7 +15,9 @@ export const MAX_LIVE_BUILD_COMPRESSED_BYTES = 32 * 1024;
 export function normalizeLiveBuildTitle(input: unknown): string {
 	if (typeof input !== 'string') badRequest('title must be a string.');
 	const title = input.trim();
-	if (title.length < 1 || title.length > 80) badRequest('title must be between 1 and 80 characters.');
+	if (title.length < 1 || title.length > MAX_LIVE_BUILD_TITLE_LENGTH) {
+		badRequest(`title must be between 1 and ${MAX_LIVE_BUILD_TITLE_LENGTH} characters.`);
+	}
 	return title;
 }
 

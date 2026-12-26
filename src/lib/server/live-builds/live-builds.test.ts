@@ -225,6 +225,23 @@ describe('live build leaf patches', () => {
 });
 
 describe('expired live build cleanup', () => {
+	it('keeps rows pinned or edited after the expiry scan', async () => {
+		const now = new Date('2026-02-01T00:00:00.000Z');
+		vi.spyOn(JazzLiveBuildRepository.prototype, 'findExpiredBuilds')
+			.mockResolvedValue([{ id: 'pinned' }, { id: 'edited' }]);
+		vi.spyOn(LiveBuildTransaction.prototype, 'findBuildRetention')
+			.mockImplementation(async (id) => ({
+				pinned: id === 'pinned',
+				expiresAt: id === 'pinned' ? now : new Date(now.getTime() + 1)
+			}));
+		const remove = vi.spyOn(LiveBuildTransaction.prototype, 'deleteBuildAndChildren');
+		vi.spyOn(JazzLiveBuildRepository.prototype, 'findStalePresence').mockResolvedValue([]);
+		await expect(cleanupExpiredLiveBuilds(now)).resolves.toMatchObject({
+			examined: 2, deleted: 0, failed: 0
+		});
+		expect(remove).not.toHaveBeenCalled();
+	});
+
 	it('drains multiple pages and isolates a row deletion failure', async () => {
 		const rows = [cleanupCandidate(1), cleanupCandidate(2), cleanupCandidate(3)];
 		const deletedIds = new Set<string>();
@@ -232,14 +249,14 @@ describe('expired live build cleanup', () => {
 			async (_now, limit, offset = 0) =>
 				rows.filter((row) => !deletedIds.has(row.id)).slice(offset, offset + limit)
 		);
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'findBuildBySlug').mockImplementation(
-			async (slug) => rows.find((row) => row.publicSlug === slug && !deletedIds.has(row.id)) ?? null
+		vi.spyOn(LiveBuildTransaction.prototype, 'findBuildRetention').mockImplementation(
+			async (id) => rows.find((row) => row.id === id && !deletedIds.has(id)) ?? null
 		);
 		const deleteBuild = vi
 			.spyOn(LiveBuildTransaction.prototype, 'deleteBuildAndChildren')
-			.mockImplementation(async (build) => {
-				if (build.id === rows[0].id) throw new Error('poison row');
-				deletedIds.add(build.id);
+			.mockImplementation(async (id) => {
+				if (id === rows[0].id) throw new Error('poison row');
+				deletedIds.add(id);
 			});
 		vi.spyOn(JazzLiveBuildRepository.prototype, 'findStalePresence').mockResolvedValue([]);
 
@@ -267,12 +284,12 @@ describe('expired live build cleanup', () => {
 			async (_now, limit, offset = 0) =>
 				rows.filter((row) => !deletedIds.has(row.id)).slice(offset, offset + limit)
 		);
-		vi.spyOn(JazzLiveBuildRepository.prototype, 'findBuildBySlug').mockImplementation(
-			async (slug) => rows.find((row) => row.publicSlug === slug && !deletedIds.has(row.id)) ?? null
+		vi.spyOn(LiveBuildTransaction.prototype, 'findBuildRetention').mockImplementation(
+			async (id) => rows.find((row) => row.id === id && !deletedIds.has(id)) ?? null
 		);
 		vi.spyOn(LiveBuildTransaction.prototype, 'deleteBuildAndChildren').mockImplementation(
-			async (build) => {
-				deletedIds.add(build.id);
+			async (id) => {
+				deletedIds.add(id);
 				elapsed = 100;
 			}
 		);

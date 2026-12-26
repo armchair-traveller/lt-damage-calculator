@@ -6,7 +6,7 @@ import {
 	type CalculatorState,
 	type TargetKey
 } from './model.ts';
-import type { JsonValue, SnapshotEnvelopeV1 } from '../live-builds/contracts.ts';
+import { MAX_LIVE_BUILD_TITLE_LENGTH, type JsonValue, type SnapshotEnvelopeV1 } from '../live-builds/contracts.ts';
 
 export type { SnapshotEnvelopeV1 } from '../live-builds/contracts.ts';
 
@@ -82,7 +82,7 @@ function isRecord(value: unknown): value is JsonRecord {
 
 function normalizeTitle(value: unknown): string {
 	if (typeof value !== 'string') return 'Untitled build';
-	return value.trim().slice(0, 120) || 'Untitled build';
+	return value.trim().slice(0, MAX_LIVE_BUILD_TITLE_LENGTH) || 'Untitled build';
 }
 
 function normalizeCreatedAt(value: unknown): string {

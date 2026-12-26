@@ -104,8 +104,8 @@ deployment.
   `failed` counts for builds and presence. Cleanup deletes capability/editor/presence children
   before the build and independently removes presence rows whose system-managed Jazz update time
   is older than 24 hours. A client-supplied heartbeat timestamp cannot extend that retention bound.
-- A visible live-build tab publishes one semantic presence row. It updates immediately when an
-  editor moves to another shared field and otherwise heartbeats every 20 seconds. The UI hides a
+- A connected, visible live-build tab publishes one presence row. Rapid focus changes settle
+  for 100 ms before the editor’s current field is sent. Idle tabs send a heartbeat every 20 seconds. The UI hides a
   row after 45 seconds without a heartbeat. Presence never updates build content, revision,
   `lastEditedAt`, or expiry.
 - Jazz v2 deletion is a tombstone in append-only history. Cleanup makes rows unavailable and keeps
@@ -113,6 +113,22 @@ deployment.
   Cloud. Presence therefore records only a canonical field/panel key—never pointer coordinates,
   typed values, names, or edit secrets. Build payloads remain gzip-compressed and capped at 32 KiB
   compressed / 64 KiB decoded.
+
+## Live editing
+
+- Local drafts and snapshots load without the Jazz runtime. A public view link fetches the build
+  while the device session connects. Only the edit-link confirmation grants editing. A reload
+  after confirmation opens the attached device draft. Explicit view links always open read-only.
+- Edits save to the device as you type. Shared changes are sent after a 650 ms pause, on field
+  blur, or when the tab is hidden. The browser sends one patch at a time. On acknowledgement it
+  merges any edits made since dispatch into the server result. Reconnection uses the last synced
+  title and calculator inputs as the comparison point.
+- Incoming revisions preserve filters and local edits. If the same field diverges, automatic
+  writes pause. **Use shared version** discards the local edits. **Keep a copy** saves the local
+  version as a separate draft and restores the linked draft to the shared version in one write.
+- The Jazz subscription tracks revision, edit generation, pin state and expiry. Matching
+  acknowledgements require no second snapshot read. Replacing an edit link changes the generation
+  even when no input changed, so previous editors recheck their grants and keep a local draft.
 
 ## Security model
 

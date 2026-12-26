@@ -1,5 +1,6 @@
 import type { PublicSession } from 'jazz-tools/backend';
 
+import { LIVE_BUILD_TTL_DAYS } from '#lib/live-builds/contracts.js';
 import type {
 	CreateLiveBuildRequest,
 	CreateLiveBuildResponse,
@@ -20,7 +21,6 @@ import { LiveBuildError, badRequest } from './errors.js';
 import { applyLiveBuildChanges, parsePatchChanges } from './json-patch.js';
 import { JazzLiveBuildRepository, type OwnedBuildSummary, withLiveBuildTransaction } from './repository.js';
 
-export const LIVE_BUILD_TTL_DAYS = 30;
 export const MAX_ACTIVE_LIVE_BUILDS = 20;
 export const MAX_PINNED_LIVE_BUILDS = 5;
 export const MAX_LIVE_BUILD_EDITORS_PER_GENERATION = 32;
@@ -83,10 +83,11 @@ function parsePatchRequest(input: unknown): PatchLiveBuildRequest {
 	if (!isRecord(input) || !Number.isSafeInteger(input.baseRevision) || Number(input.baseRevision) < 1) {
 		badRequest('baseRevision must be a positive integer.');
 	}
-	return {
-		baseRevision: Number(input.baseRevision),
-		changes: parsePatchChanges(input.changes)
-	};
+	const changes = parsePatchChanges(input.changes);
+	// Validate before the snapshot codec can truncate a title or replace an empty one.
+	const rename = changes.find((change) => change.path === '/title');
+	if (rename) rename.after = normalizeLiveBuildTitle(rename.after);
+	return { baseRevision: Number(input.baseRevision), changes };
 }
 
 function buildWithUpdate(build: LiveBuild, update: Partial<LiveBuild>): LiveBuild {
@@ -105,10 +106,15 @@ function listItem(build: OwnedBuildSummary, role: LiveBuildRole): LiveBuildListI
 	};
 }
 
-function resource(build: LiveBuild, role: LiveBuildRole): LiveBuildResource {
+function resource(
+	build: LiveBuild,
+	role: LiveBuildRole,
+	snapshot = decodeStoredEnvelope(build.envelope)
+): LiveBuildResource {
 	return {
 		...listItem(build, role),
-		snapshot: decodeStoredEnvelope(build.envelope),
+		snapshot,
+		editGeneration: build.editGeneration,
 		stateVersion: build.stateVersion,
 		formulaRevision: build.formulaRevision
 	};
@@ -165,8 +171,12 @@ export async function createLiveBuild(
 ): Promise<CreateLiveBuildResponse> {
 	const request = parseCreateRequest(input);
 	const actorId = actor.identity.subject;
+	const envelope = encodeStoredEnvelope(request.snapshot);
 	return withLiveBuildTransaction(actor, async (repository) => {
-		const ownedBuilds = await repository.listBuildsByCreator(actorId);
+		const [ownedBuilds, publicSlug] = await Promise.all([
+			repository.listBuildsByCreator(actorId),
+			uniquePublicSlug(repository)
+		]);
 		const activeBuilds = ownedBuilds.filter((build) => !isExpired(build, now));
 		if (activeBuilds.length >= MAX_ACTIVE_LIVE_BUILDS) {
 			throw new LiveBuildError(
@@ -176,9 +186,7 @@ export async function createLiveBuild(
 			);
 		}
 
-		const publicSlug = await uniquePublicSlug(repository);
 		const editSecret = createEditSecret();
-		const envelope = encodeStoredEnvelope(request.snapshot);
 		const build = repository.createBuild(
 			{
 				publicSlug,
@@ -197,7 +205,7 @@ export async function createLiveBuild(
 		);
 
 		return {
-			build: resource(build, 'creator'),
+			build: resource(build, 'creator', request.snapshot),
 			links: links(origin, publicSlug, editSecret) as Required<LiveBuildLinks>,
 			editSecret
 		};
@@ -253,17 +261,17 @@ export async function redeemLiveBuildEdit(
 		}
 		if (!creator) {
 			const existing = editors.find((editor) => editor.user_id === actorId);
-			if (
-				(!existing || existing.revoked) &&
-				editors.filter((editor) => !editor.revoked).length >= MAX_LIVE_BUILD_EDITORS_PER_GENERATION
-			) {
-				throw new LiveBuildError(
-					429,
-					'quota_exceeded',
-					`This live build already has ${MAX_LIVE_BUILD_EDITORS_PER_GENERATION} editors for its current edit link.`
-				);
+			if (!existing || existing.revoked) {
+				const activeCount = editors.filter((editor) => !editor.revoked).length;
+				if (activeCount >= MAX_LIVE_BUILD_EDITORS_PER_GENERATION) {
+					throw new LiveBuildError(
+						429,
+						'quota_exceeded',
+						`This live build already has ${MAX_LIVE_BUILD_EDITORS_PER_GENERATION} editors for its current edit link.`
+					);
+				}
+				repository.grantEditor(build.id, actorId, build.editGeneration, existing);
 			}
-			repository.grantEditor(build.id, actorId, build.editGeneration, existing);
 		}
 		const role = creator ? 'creator' : 'editor';
 		return { build: resource(build, role), role };
@@ -303,31 +311,17 @@ export async function patchLiveBuild(
 		if (!patch.changed) return currentResource;
 
 		const nextEnvelope = normalizeSnapshotEnvelope(patch.next, { preserveCreatedAt: true });
-		const expiresAt = build.pinned ? null : expirationFrom(now);
-		const revision = build.revision + 1;
-		const envelope = encodeStoredEnvelope(nextEnvelope);
-		repository.updateBuild(build.id, {
+		const update = {
 			title: nextEnvelope.title,
-			envelope,
+			envelope: encodeStoredEnvelope(nextEnvelope),
 			stateVersion: nextEnvelope.stateVersion,
 			formulaRevision: nextEnvelope.formulaRevision,
-			revision,
+			revision: build.revision + 1,
 			lastEditedAt: now,
-			expiresAt
-		});
-
-		return resource(
-			buildWithUpdate(build, {
-				title: nextEnvelope.title,
-				envelope,
-				stateVersion: nextEnvelope.stateVersion,
-				formulaRevision: nextEnvelope.formulaRevision,
-				revision,
-				lastEditedAt: now,
-				expiresAt
-			}),
-			role
-		);
+			expiresAt: build.pinned ? null : expirationFrom(now)
+		};
+		repository.updateBuild(build.id, update);
+		return resource(buildWithUpdate(build, update), role, nextEnvelope);
 	});
 }
 
@@ -392,7 +386,7 @@ export async function deleteLiveBuild(slug: string, actor: PublicSession): Promi
 		const actorId = actor.identity.subject;
 		const build = await requireBuild(repository, slug);
 		requireCreator(build, actorId);
-		await repository.deleteBuildAndChildren(build);
+		await repository.deleteBuildAndChildren(build.id);
 	});
 }
 
@@ -432,9 +426,9 @@ export async function cleanupExpiredLiveBuilds(
 			examined += 1;
 			try {
 				const wasDeleted = await withLiveBuildTransaction(undefined, async (tx) => {
-					const current = await tx.findBuildBySlug(candidate.publicSlug);
+					const current = await tx.findBuildRetention(candidate.id);
 					if (!current || !isExpired(current, now)) return false;
-					await tx.deleteBuildAndChildren(current);
+					await tx.deleteBuildAndChildren(candidate.id);
 					return true;
 				});
 				if (wasDeleted) deleted += 1;

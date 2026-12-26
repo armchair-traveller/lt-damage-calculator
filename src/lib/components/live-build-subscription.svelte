@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { QuerySubscriptionOne } from 'jazz-tools/svelte';
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
+	import type { LiveBuildMetadata } from '#lib/live-builds/contracts.js';
 	import { app } from '#lib/jazz.generated.js';
 
 	let {
@@ -12,7 +13,7 @@
 	}: {
 		slug: string;
 		children: Snippet<[buildId: string, generation: number]>;
-		onRevision: (revision: number, editGenerationChanged?: boolean) => void;
+		onRevision: (metadata: LiveBuildMetadata) => void;
 		onUnavailable?: () => void;
 		onError?: (error: Error) => void;
 	} = $props();
@@ -23,8 +24,7 @@
 			.where({ publicSlug: slug })
 			.select('publicSlug', 'editGeneration', 'revision', 'expiresAt', 'pinned')
 	);
-	let lastRevision = -1;
-	let lastEditGeneration = -1;
+	let last: LiveBuildMetadata | undefined;
 	let observedSlug = '';
 	let reportedUnavailable = false;
 	let lastError: Error | null = null;
@@ -38,7 +38,7 @@
 	function reportUnavailable() {
 		if (reportedUnavailable) return;
 		reportedUnavailable = true;
-		onUnavailable?.();
+		untrack(() => onUnavailable?.());
 	}
 
 	function scheduleExpiry(expiryTime: number, expectedSlug: string) {
@@ -59,8 +59,7 @@
 		clearExpiryTimer();
 		if (slug !== observedSlug) {
 			observedSlug = slug;
-			lastRevision = -1;
-			lastEditGeneration = -1;
+			last = undefined;
 			reportedUnavailable = false;
 			lastError = null;
 		}
@@ -71,20 +70,20 @@
 		} else if (build) {
 			reportedUnavailable = false;
 			if (expiryTime !== null && Number.isFinite(expiryTime)) scheduleExpiry(expiryTime, slug);
-			if (build.revision !== lastRevision || build.editGeneration !== lastEditGeneration) {
-				const editGenerationChanged =
-					lastEditGeneration === -1 || build.editGeneration !== lastEditGeneration;
-				lastRevision = build.revision;
-				lastEditGeneration = build.editGeneration;
-				onRevision(build.revision, editGenerationChanged);
+			const { revision, editGeneration, pinned } = build;
+			if (revision !== last?.revision || editGeneration !== last.editGeneration || pinned !== last.pinned) {
+				const metadata = { revision, editGeneration, pinned };
+				last = metadata;
+				untrack(() => onRevision(metadata));
 			}
 		}
-		if (build === null && !builds.isLoading) {
+		if (build === null && !builds.isLoading && !builds.error) {
 			reportUnavailable();
 		}
 		if (builds.error && builds.error !== lastError) {
-			lastError = builds.error;
-			onError?.(builds.error);
+			const error = builds.error;
+			lastError = error;
+			untrack(() => onError?.(error));
 		}
 		return clearExpiryTimer;
 	});

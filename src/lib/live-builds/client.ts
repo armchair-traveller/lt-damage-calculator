@@ -6,13 +6,14 @@ import type {
 	ListLiveBuildsResponse,
 	LiveBuildApiErrorCode,
 	LiveBuildApiErrorResponse,
+	LiveBuildContent,
+	LiveBuildMetadata,
 	LiveBuildPatchChange,
 	LiveBuildResource,
 	LiveBuildResponse,
 	PatchLiveBuildRequest,
 	RedeemLiveBuildEditResponse,
-	RotateLiveBuildEditLinkResponse,
-	SnapshotEnvelopeV1
+	RotateLiveBuildEditLinkResponse
 } from './contracts.js';
 
 export class LiveBuildApiError extends Error {
@@ -54,10 +55,14 @@ async function apiRequest<T>(
 		return (await response.json()) as T;
 	}
 
-	let body: LiveBuildApiErrorResponse;
+	let body: unknown;
 	try {
-		body = (await response.json()) as LiveBuildApiErrorResponse;
+		body = await response.json();
 	} catch {
+		// An upstream error page may be plain text or HTML.
+	}
+	if (!isRecord(body) || !isRecord(body.error) ||
+		typeof body.error.code !== 'string' || typeof body.error.message !== 'string') {
 		body = {
 			error: {
 				code: response.status === 503 ? 'service_unavailable' : 'bad_request',
@@ -65,7 +70,7 @@ async function apiRequest<T>(
 			}
 		};
 	}
-	throw new LiveBuildApiError(response.status, body);
+	throw new LiveBuildApiError(response.status, body as LiveBuildApiErrorResponse);
 }
 
 export function fetchLiveBuild(slug: string, db?: LiveBuildIdentity): Promise<LiveBuildResponse> {
@@ -147,10 +152,10 @@ function jsonEqual(left: unknown, right: unknown): boolean {
 		return left.every((value, index) => jsonEqual(value, right[index]));
 	}
 	if (!isRecord(left) || !isRecord(right)) return false;
-	const leftKeys = Object.keys(left).sort();
-	const rightKeys = Object.keys(right).sort();
+	const leftKeys = Object.keys(left);
+	const rightKeys = Object.keys(right);
 	return leftKeys.length === rightKeys.length && leftKeys.every(
-		(key, index) => key === rightKeys[index] && jsonEqual(left[key], right[key])
+		(key) => Object.hasOwn(right, key) && jsonEqual(left[key], right[key])
 	);
 }
 
@@ -197,11 +202,58 @@ function collectChanges(
 }
 
 export function buildLiveBuildChanges(
-	before: SnapshotEnvelopeV1,
-	after: SnapshotEnvelopeV1
+	before: LiveBuildContent,
+	after: LiveBuildContent
 ): LiveBuildPatchChange[] {
 	const changes: LiveBuildPatchChange[] = [];
 	collectChanges(before.title, after.title, '/title', changes);
 	collectChanges(before.state, after.state, '/state', changes);
 	return changes;
+}
+
+export function needsLiveRefresh(current: LiveBuildMetadata, reported: LiveBuildMetadata): boolean {
+	// The local Jazz cache may trail a successful API write.
+	return reported.revision > current.revision ||
+		reported.editGeneration > current.editGeneration ||
+		(reported.revision === current.revision && reported.editGeneration === current.editGeneration &&
+			reported.pinned !== current.pinned);
+}
+
+export function sameLiveContent(a: LiveBuildContent, b: LiveBuildContent): boolean {
+	return a.title === b.title && jsonEqual(a.state, b.state);
+}
+
+// For a PATCH acknowledgement, base is what we sent, not the previous server state.
+// Only keystrokes made after dispatch should follow us onto the merged server version.
+export function mergeLiveBuildContent(
+	base: LiveBuildContent,
+	local: LiveBuildContent,
+	remote: LiveBuildContent
+): { content: LiveBuildContent; conflict: boolean } {
+	if (sameLiveContent(base, local)) return { content: remote, conflict: false };
+	if (sameLiveContent(base, remote)) return { content: local, conflict: false };
+
+	let conflict = false;
+	function merge(before: unknown, ours: unknown, theirs: unknown): unknown {
+		if (Object.is(before, ours) || Object.is(ours, theirs)) return theirs;
+		if (Object.is(before, theirs)) return ours;
+		if (Array.isArray(before) && Array.isArray(ours) && Array.isArray(theirs) &&
+			before.length === ours.length && before.length === theirs.length) {
+			return before.map((value, index) => merge(value, ours[index], theirs[index]));
+		}
+		// Normalized calculator records have the same keys on each side.
+		if (isRecord(before) && isRecord(ours) && isRecord(theirs)) {
+			return Object.fromEntries(Object.keys(before).map((key) => [
+				key, merge(before[key], ours[key], theirs[key])
+			]));
+		}
+		conflict = true;
+		return ours;
+	}
+
+	const content = {
+		title: merge(base.title, local.title, remote.title) as string,
+		state: merge(base.state, local.state, remote.state) as LiveBuildContent['state']
+	};
+	return { content, conflict };
 }

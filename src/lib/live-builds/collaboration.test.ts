@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	COLLABORATION_HEARTBEAT_MS,
 	COLLABORATION_STALE_AFTER_MS,
 	aggregateCollaborationParticipants,
 	collaborationAlias,
@@ -9,6 +10,8 @@ import {
 	collaborationTargetSurface,
 	parameterCollaborationTarget,
 	parseCollaborationTarget,
+	sameCollaborationActivity,
+	startCollaborationPresence,
 	statCollaborationTarget,
 	type CollaborationPresenceRecord
 } from './collaboration.js';
@@ -82,12 +85,14 @@ describe('aggregateCollaborationParticipants', () => {
 			aggregateCollaborationParticipants(rows, {
 				slug: 'build', selfUserId: null, selfRole: 'viewer', now
 			});
-		expect(at(updatedAt)).toHaveLength(1);
-		expect(at(updatedAt + COLLABORATION_STALE_AFTER_MS + 1)).toEqual([]);
+		const first = at(updatedAt);
+		expect(first.participants).toHaveLength(1);
+		expect(first.expiresAt).toBe(updatedAt + COLLABORATION_STALE_AFTER_MS + 1);
+		expect(at(first.expiresAt)).toEqual({ participants: [], expiresAt: Infinity });
 	});
 
 	it('groups duplicate sessions by Jazz identity and uses the newest editing target', () => {
-		const participants = aggregateCollaborationParticipants(
+		const { participants } = aggregateCollaborationParticipants(
 			[
 				presence({
 					id: 'older-edit',
@@ -125,7 +130,7 @@ describe('aggregateCollaborationParticipants', () => {
 	});
 
 	it('keeps viewers in the roster but strips their targets', () => {
-		const participants = aggregateCollaborationParticipants(
+		const { participants } = aggregateCollaborationParticipants(
 			[
 				presence({
 					user_id: 'viewer',
@@ -146,7 +151,7 @@ describe('aggregateCollaborationParticipants', () => {
 	});
 
 	it('filters hidden, stale, invalid, and implausibly future rows', () => {
-		const participants = aggregateCollaborationParticipants(
+		const { participants } = aggregateCollaborationParticipants(
 			[
 				presence({ id: 'hidden', user_id: 'hidden', visible: false }),
 				presence({
@@ -169,7 +174,7 @@ describe('aggregateCollaborationParticipants', () => {
 	});
 
 	it('uses Jazz system update time instead of a client-supplied heartbeat when available', () => {
-		const participants = aggregateCollaborationParticipants(
+		const { participants } = aggregateCollaborationParticipants(
 			[
 				presence({
 					id: 'forged-client-time',
@@ -191,7 +196,7 @@ describe('aggregateCollaborationParticipants', () => {
 	});
 
 	it('sorts the current identity first, then active editors before viewers', () => {
-		const participants = aggregateCollaborationParticipants(
+		const { participants } = aggregateCollaborationParticipants(
 			[
 				presence({ id: 'viewer', user_id: 'viewer', mode: 'view' }),
 				presence({ id: 'editor', user_id: 'editor' }),
@@ -201,5 +206,144 @@ describe('aggregateCollaborationParticipants', () => {
 		);
 
 		expect(participants.map(({ id }) => id)).toEqual(['self', 'editor', 'viewer']);
+	});
+});
+
+describe('presence display', () => {
+	const options = { slug: 'demo', selfRole: 'viewer', selfUserId: null, now: 100_000 } as const;
+
+	it('drops an expired editing target while another tab remains visible', () => {
+		const rows = [
+			presence({ lastSeenAt: new Date(90_000) }),
+			presence({ id: 'view', session_id: 'session-2', mode: 'view' })
+		];
+		const { participants, expiresAt } = aggregateCollaborationParticipants(rows, options);
+		expect(participants[0]?.mode).toBe('edit');
+		expect(expiresAt).toBe(90_000 + COLLABORATION_STALE_AFTER_MS + 1);
+		const next = aggregateCollaborationParticipants(rows, { ...options, now: expiresAt });
+		expect(next.participants[0]).toMatchObject({ mode: 'view', target: null });
+		expect(next.expiresAt).toBe(100_000 + COLLABORATION_STALE_AFTER_MS + 1);
+	});
+
+	it('renews expiry without invalidating field indicators on every heartbeat', () => {
+		const first = aggregateCollaborationParticipants([presence()], options);
+		const second = aggregateCollaborationParticipants(
+			[presence({ $updatedAt: new Date(110_000) })],
+			{ ...options, now: 110_000 }
+		);
+		const moved = aggregateCollaborationParticipants([presence({ target: 'buffs' })], options);
+		expect(second.expiresAt).toBe(first.expiresAt + 10_000);
+		expect(sameCollaborationActivity(first.participants, second.participants)).toBe(true);
+		expect(sameCollaborationActivity(first.participants, moved.participants)).toBe(false);
+		expect(sameCollaborationActivity(first.participants, [])).toBe(false);
+	});
+});
+
+describe('presence publisher', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	const initial = { mode: 'edit', target: null } as const;
+	const moved = { mode: 'edit', target: 'parameters' } as const;
+
+	function presenceStore() {
+		return {
+			insert: vi.fn(() => ({ id: 'row', confirmed: Promise.resolve() })),
+			update: vi.fn(async () => {}),
+			remove: vi.fn(async () => {})
+		};
+	}
+
+	it('coalesces rapid focus changes and treats the final write as a heartbeat', async () => {
+		const store = presenceStore();
+		const session = startCollaborationPresence(initial, store);
+		await vi.advanceTimersByTimeAsync(2_000);
+		for (let i = 0; i < 8; i++) {
+			session.change(i % 2 ? moved : { mode: 'edit', target: 'workbench' });
+			await vi.advanceTimersByTimeAsync(35);
+		}
+		await vi.advanceTimersByTimeAsync(100);
+		expect(store.update).toHaveBeenCalledExactlyOnceWith(
+			'row', expect.objectContaining({ ...moved, lastSeenAt: expect.any(Date) })
+		);
+		await vi.advanceTimersByTimeAsync(COLLABORATION_HEARTBEAT_MS - 1_000);
+		expect(store.update).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(store.update).toHaveBeenCalledTimes(2);
+		session.stop();
+	});
+
+	it('keeps the heartbeat deadline when focus returns to the original field', async () => {
+		const store = presenceStore();
+		const session = startCollaborationPresence(initial, store);
+		await vi.advanceTimersByTimeAsync(COLLABORATION_HEARTBEAT_MS - 50);
+		session.change(moved);
+		await vi.advanceTimersByTimeAsync(20);
+		session.change(initial);
+		await vi.advanceTimersByTimeAsync(30);
+		expect(store.update).toHaveBeenCalledExactlyOnceWith('row', expect.objectContaining(initial));
+		session.stop();
+	});
+
+	it('uses the latest activity after a slow join and stops cleanly during a pending update', async () => {
+		const store = presenceStore();
+		const join = Promise.withResolvers<void>();
+		const update = Promise.withResolvers<void>();
+		store.insert.mockReturnValueOnce({ id: 'slow', confirmed: join.promise });
+		store.update.mockReturnValueOnce(update.promise);
+		const session = startCollaborationPresence(initial, store);
+		session.change(moved);
+		session.change({ mode: 'view', target: null });
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(store.update).not.toHaveBeenCalled();
+		join.resolve();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(store.update).toHaveBeenCalledExactlyOnceWith(
+			'slow', expect.objectContaining({ mode: 'view', target: null })
+		);
+		session.stop();
+		session.stop();
+		update.resolve();
+		await vi.advanceTimersByTimeAsync(COLLABORATION_HEARTBEAT_MS);
+		expect(store.remove).toHaveBeenCalledExactlyOnceWith('slow');
+		expect(store.update).toHaveBeenCalledTimes(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('retries rejected joins with the latest activity and cancels a pending move on hide', async () => {
+		const store = presenceStore();
+		store.insert.mockReturnValueOnce({ id: 'denied', confirmed: Promise.reject(new Error()) });
+		const session = startCollaborationPresence(initial, store);
+		await vi.advanceTimersByTimeAsync(1);
+		session.change(moved);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(store.insert).toHaveBeenCalledTimes(2);
+		expect(store.insert).toHaveBeenLastCalledWith(expect.objectContaining(moved));
+		session.change(initial);
+		session.stop();
+		await vi.advanceTimersByTimeAsync(COLLABORATION_HEARTBEAT_MS);
+		expect(store.remove).toHaveBeenCalledExactlyOnceWith('row');
+		expect(store.update).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('rejoins after a rejected heartbeat without repeatedly updating the missing row', async () => {
+		const store = presenceStore();
+		store.update.mockRejectedValueOnce(new Error('row expired'));
+		store.remove.mockRejectedValueOnce(new Error('already removed'));
+		const session = startCollaborationPresence(initial, store);
+		await vi.advanceTimersByTimeAsync(COLLABORATION_HEARTBEAT_MS);
+		expect(store.remove).toHaveBeenCalledExactlyOnceWith('row');
+		store.insert.mockReturnValueOnce({ id: 'new', confirmed: Promise.resolve() });
+		session.change(moved);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(store.insert).toHaveBeenLastCalledWith(expect.objectContaining(moved));
+		expect(store.update).toHaveBeenCalledTimes(1);
+		session.stop();
+		expect(store.remove).toHaveBeenLastCalledWith('new');
 	});
 });

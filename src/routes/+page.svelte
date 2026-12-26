@@ -29,8 +29,6 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { onMount, tick } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
-	import { JazzProvider } from 'jazz-tools/svelte';
-	import { RecoveryPhrase } from 'jazz-tools/passphrase';
 	import SwordsIcon from '@lucide/svelte/icons/swords';
 	import Share2Icon from '@lucide/svelte/icons/share-2';
 	import CrownIcon from '@lucide/svelte/icons/crown';
@@ -46,6 +44,8 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import GitForkIcon from '@lucide/svelte/icons/git-fork';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import WifiOffIcon from '@lucide/svelte/icons/wifi-off';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
@@ -89,8 +89,6 @@
 	import { Slider } from '#lib/components/ui/slider/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import BuildsSharingSheet from '#lib/components/builds-sharing-sheet.svelte';
-	import LiveBuildPresence from '#lib/components/live-build-presence.svelte';
-	import LiveBuildSubscription from '#lib/components/live-build-subscription.svelte';
 	import type {
 		BuildsSharingMode,
 		BuildsSharingTab,
@@ -145,13 +143,16 @@
 		fetchLiveBuild,
 		listLiveBuilds,
 		LiveBuildApiError,
+		mergeLiveBuildContent,
+		needsLiveRefresh,
+		sameLiveContent,
 		patchLiveBuild,
 		redeemLiveBuildEdit,
 		rotateLiveBuildEditLink,
 		setLiveBuildPinned,
 		stopLiveBuild
 	} from '#lib/live-builds/client.js';
-	import type { LiveBuildListItem, LiveBuildResource } from '#lib/live-builds/contracts.js';
+	import type { LiveBuildContent, LiveBuildListItem, LiveBuildMetadata, LiveBuildResource } from '#lib/live-builds/contracts.js';
 	import {
 		collaborationTargetLabel,
 		collaborationTargetPanel,
@@ -252,7 +253,7 @@
 	}
 
 	async function finishTitleEdit(save = true) {
-		if (save && workspaceMode === 'device' && newTitle.trim()) {
+		if (save && !readOnlyWorkspace && newTitle.trim()) {
 			if (titleAction === 'new') createDeviceBuild(newTitle);
 			else if (titleAction === 'rename') renameDeviceBuild(localLibrary.activeBuildId, newTitle);
 		}
@@ -277,7 +278,12 @@
 	let localLibrary = $state.raw<LocalBuildLibrary>(createLocalBuildLibrary());
 	let workspaceMode = $state<BuildsSharingMode>('device');
 	let liveBuild = $state.raw<LiveBuildResource | null>(null);
-	let liveEditBaseEnvelope = $state.raw<SnapshotEnvelopeV1 | null>(null);
+	let liveRefreshInFlight: Promise<void> | null = null;
+	let observedMetadata: LiveBuildMetadata | null = null;
+	let resetLiveRoom: (() => void) | undefined;
+	let liveUpdatesPaused = $state(false);
+	let acceptingEdit = $state(false);
+	let editLinkError = $state<string | null>(null);
 	let liveSlug = $state('');
 	let liveLocalBuildId = $state<string | null>(null);
 	let pendingEditSecret = '';
@@ -294,17 +300,15 @@
 	let storageErrorDismissed = $state(false);
 	let sharingError = $state<string | null>(null);
 	let liveSyncState = $state<'idle' | 'loading' | 'syncing' | 'synced' | 'offline' | 'error'>('idle');
-	let liveConflict = $state(false);
 	let conflictRemoteBuild = $state.raw<LiveBuildResource | null>(null);
+	const liveConflict = $derived(conflictRemoteBuild !== null);
 	let backupNotice = $state('');
 	let backupError = $state<string | null>(null);
 	let backupTimer: ReturnType<typeof setTimeout>;
 	let backupInput: HTMLInputElement | null = null;
 	let lastLocalStateJson = '';
 	let lastLocalAutosaveAttemptJson = '';
-	let liveSaveTimer: number | null = null;
 	let liveSaveInFlight: Promise<void> | null = null;
-	let liveSaveRequested = false;
 	let liveLinkRotationInProgress = false;
 	let liveConnectionGeneration = 0;
 	let locationGeneration = 0;
@@ -345,6 +349,16 @@
 		if (workspaceMode !== 'live-edit') buffsOpen = false;
 	});
 
+	// The network can be up while the live subscription is disconnected.
+	$effect(() => {
+		const db = liveSlug && jazzAuth.session?.db;
+		if (!db) return;
+		liveUpdatesPaused = db.getSyncStatus().link.state === 'offline';
+		return db.onSyncStatusChange(({ link }) => {
+			liveUpdatesPaused = link.state === 'offline';
+		});
+	});
+
 	const activeLocalBuild = $derived(getActiveLocalBuild(localLibrary));
 	const collaborationMode = $derived(
 		workspaceMode === 'live-edit' || workspaceMode === 'live-view' ? workspaceMode : null
@@ -352,18 +366,7 @@
 	const collaborationRole = $derived(
 		liveBuild?.role ?? (workspaceMode === 'live-edit' ? 'editor' : 'viewer')
 	);
-	const visibleCollaborationParticipants = $derived.by(() =>
-		collaborationMode
-			? collaborationParticipants
-				.slice()
-				.sort(
-					(left, right) =>
-						Number(right.isSelf) - Number(left.isSelf) ||
-						Number(right.mode === 'edit') - Number(left.mode === 'edit') ||
-						left.alias.localeCompare(right.alias)
-				)
-			: []
-	);
+	const visibleCollaborationParticipants = $derived(collaborationMode ? collaborationParticipants : []);
 	const readOnlyWorkspace = $derived(
 		workspaceMode === 'live-view' || workspaceMode === 'snapshot-view'
 	);
@@ -389,7 +392,8 @@
 		workspaceMode === 'snapshot-view' && Boolean(snapshotEnvelope) && !snapshotInputsLoaded
 	);
 	const displayedBuildTitle = $derived(
-		snapshotEnvelope?.title ?? liveBuild?.title ?? activeLocalBuild.name
+		workspaceMode === 'live-edit' ? activeLocalBuild.name :
+			snapshotEnvelope?.title ?? liveBuild?.title ?? activeLocalBuild.name
 	);
 	const buildSummaries = $derived.by(() => {
 		const currentLiveBuild = liveBuild;
@@ -440,30 +444,29 @@
 			})) satisfies RecoveredLiveShareSummary[];
 	});
 	const liveShareSummary = $derived.by((): LiveShareSummary | null => {
-		const slug = liveSlug || activeLocalBuild.liveShare?.publicSlug;
+		if (workspaceMode === 'snapshot-view' || !liveBuild) return null;
+		const slug = liveSlug;
 		if (!slug) return null;
 		const localShare = liveLocalBuildId
 			? localLibrary.builds.find((build) => build.id === liveLocalBuildId)?.liveShare
 			: undefined;
-		const secret = localShare?.publicSlug === slug
-			? currentEditSecret ?? localShare.editSecret ?? null
-			: null;
-		const access = liveBuild?.role === 'creator'
+		const secret = localShare?.publicSlug === slug ? currentEditSecret : null;
+		const access = liveBuild.role === 'creator'
 			? 'owner'
-			: liveBuild?.role === 'editor' || workspaceMode === 'live-edit'
+			: liveBuild.role === 'editor' || workspaceMode === 'live-edit'
 				? 'editor'
 				: 'viewer';
 		return {
 			access,
-			state: liveBuild && liveBuild.expiresAt && new Date(liveBuild.expiresAt).getTime() <= Date.now()
+			state: liveBuild.expiresAt && new Date(liveBuild.expiresAt).getTime() <= Date.now()
 				? 'expired'
 				: 'active',
 			viewUrl: liveBuildUrl(slug),
 			editUrl: secret ? liveBuildUrl(slug, secret) : null,
-			pinned: liveBuild?.pinned ?? false,
-			expiresAt: liveBuild?.expiresAt,
-			lastEditedAt: liveBuild?.lastEditedAt,
-			revision: liveBuild?.revision ?? activeLocalBuild.liveShare?.revision
+			pinned: liveBuild.pinned,
+			expiresAt: liveBuild.expiresAt,
+			lastEditedAt: liveBuild.lastEditedAt,
+			revision: liveBuild.revision
 		};
 	});
 	const sharingStatus = $derived.by((): BuildsSharingStatus => {
@@ -471,19 +474,19 @@
 			return { kind: 'read-only', label: 'Read-only · Snapshot' };
 		}
 		if (workspaceMode === 'live-view') {
-			return {
-				kind: liveSyncState === 'error' ? 'error' : 'read-only',
-				label: liveSyncState === 'loading' ? 'Loading shared build' : 'Read-only · Live'
-			};
+			if (liveSyncState === 'loading') return { kind: 'syncing', label: 'Connecting…' };
+			if (liveSyncState === 'offline') return { kind: 'offline', label: 'Offline · View only' };
+			if (liveSyncState === 'error' || liveUpdatesPaused) return { kind: 'error', label: 'Updates paused' };
+			return { kind: 'read-only', label: 'Read-only · Live' };
 		}
-		if (liveSyncState === 'loading') return { kind: 'syncing', label: 'Connecting live share' };
-		if (liveSyncState === 'syncing') return { kind: 'syncing', label: 'Syncing' };
-		if (liveSyncState === 'offline') {
-			return { kind: 'offline', label: 'Offline · saved on this device' };
-		}
-		if (liveSyncState === 'error') return { kind: 'error', label: "Couldn't sync" };
-		if (workspaceMode === 'live-edit') return { kind: 'synced', label: 'Shared · Up to date' };
 		if (storageError) return { kind: 'error', label: 'Not saved on this device' };
+		if (liveConflict) return { kind: 'error', label: 'Conflicting edits' };
+		if (liveSyncState === 'loading') return { kind: 'syncing', label: 'Connecting…' };
+		if (liveSyncState === 'offline') return { kind: 'offline', label: 'Offline · Saved locally' };
+		if (liveSyncState === 'error') return { kind: 'error', label: liveSlug ? "Couldn't sync" : "Couldn't share" };
+		if (liveSyncState === 'syncing' || liveDirty) return { kind: 'syncing', label: 'Syncing' };
+		if (liveUpdatesPaused && workspaceMode === 'live-edit') return { kind: 'error', label: 'Updates paused' };
+		if (workspaceMode === 'live-edit') return { kind: 'synced', label: 'Shared · Up to date' };
 		return { kind: 'saved', label: 'Saved on this device' };
 	});
 
@@ -565,7 +568,7 @@
 	function loadExample() {
 		const library = addLocalBuild(localLibrary, { name: 'Rain check', state: exampleBuild() });
 		persistLocalLibrary(library);
-		openLocalBuild(library.activeBuildId);
+		displayActiveBuild();
 		buffed = true;
 	}
 
@@ -644,7 +647,7 @@
 	}
 
 	$effect(() => {
-		const serialized = serializeState(calculator);
+		const serialized = JSON.stringify(calculator);
 		if (
 			!hydrated ||
 			readOnlyWorkspace ||
@@ -659,26 +662,18 @@
 		}
 	});
 
+	// Live patches only use editable fields. Frozen results are computed on the server.
+	const liveDraft = $derived<LiveBuildContent | null>(
+		workspaceMode === 'live-edit' && liveBuild
+			? { title: activeLocalBuild.name, state: normalizeState(calculator) }
+			: null
+	);
+	const liveDirty = $derived(Boolean(liveDraft && liveBuild && !sameLiveContent(liveBuild.snapshot, liveDraft)));
+
 	$effect(() => {
-		serializeState(calculator);
-		if (!hydrated || workspaceMode !== 'live-edit' || !liveBuild || !liveEditBaseEnvelope) {
-			return;
-		}
-		const nextEnvelope = createLiveEnvelope();
-		if (buildLiveBuildChanges(liveEditBaseEnvelope, nextEnvelope).length === 0) return;
-
-		if (liveSaveTimer !== null) window.clearTimeout(liveSaveTimer);
-		liveSaveTimer = window.setTimeout(() => {
-			liveSaveTimer = null;
-			void saveLiveBuildNow();
-		}, 1500);
-
-		return () => {
-			if (liveSaveTimer !== null) {
-				window.clearTimeout(liveSaveTimer);
-				liveSaveTimer = null;
-			}
-		};
+		if (!liveDraft || !liveDirty || liveConflict || liveSyncState !== 'synced') return;
+		const timer = window.setTimeout(() => void saveLiveBuildNow(), 650);
+		return () => window.clearTimeout(timer);
 	});
 
 	$effect(() => {
@@ -686,7 +681,6 @@
 			if (workbenchApplyNoticeTimeout !== null) {
 				window.clearTimeout(workbenchApplyNoticeTimeout);
 			}
-			if (liveSaveTimer !== null) window.clearTimeout(liveSaveTimer);
 		};
 	});
 
@@ -715,7 +709,6 @@
 			workspaceMode = 'snapshot-view';
 			liveSlug = '';
 			liveBuild = null;
-			liveEditBaseEnvelope = null;
 			liveLocalBuildId = null;
 			currentEditSecret = null;
 			pendingEditSecret = '';
@@ -734,7 +727,6 @@
 		if (sharedSlug) {
 			workspaceMode = 'live-view';
 			liveBuild = null;
-			liveEditBaseEnvelope = null;
 			liveLocalBuildId = null;
 			currentEditSecret = null;
 			clearLiveConflict();
@@ -751,10 +743,11 @@
 		}
 
 		if (workspaceMode === 'live-view' || workspaceMode === 'snapshot-view') {
-			openLocalBuild(localLibrary.activeBuildId, false);
+			displayActiveBuild(false);
+			return;
 		}
 		consumeGearComparisonFragment();
-		if (activeLocalBuild.liveShare) void connectActiveLiveShare();
+		if (workspaceMode === 'device' && activeLocalBuild.liveShare) void connectActiveLiveShare();
 	}
 
 	function setCalculatorState(state: CalculatorState) {
@@ -762,7 +755,7 @@
 		titleAction = null;
 		clearWorkbenchApplyNotice();
 		calculator = normalizeState(state);
-		lastLocalStateJson = serializeState(calculator);
+		lastLocalStateJson = JSON.stringify(calculator);
 		lastLocalAutosaveAttemptJson = lastLocalStateJson;
 		clearAllStatDrafts();
 	}
@@ -782,20 +775,27 @@
 
 	function retryLocalSave() {
 		if (readOnlyWorkspace) return;
-		lastLocalAutosaveAttemptJson = serializeState(calculator);
+		lastLocalAutosaveAttemptJson = JSON.stringify(calculator);
 		if (persistLocalLibrary(localLibrary)) {
 			lastLocalStateJson = lastLocalAutosaveAttemptJson;
 		}
 	}
 
 	function clearLiveConflict() {
-		liveConflict = false;
 		conflictRemoteBuild = null;
 	}
 
 	function invalidateLiveConnection() {
 		liveConnectionGeneration += 1;
-		liveSaveRequested = false;
+		observedMetadata = null;
+		liveUpdatesPaused = false;
+		liveSaveInFlight = null;
+		liveRefreshInFlight = null;
+		liveLinkRotationInProgress = false;
+		acceptingEdit = false;
+		editLinkError = null;
+		editLinkConfirmOpen = false;
+		pendingEditSecret = '';
 	}
 
 	function setStat(stats: UiStats, key: StatKey, index: 0 | 1, inputId: string, draftValue: string) {
@@ -926,21 +926,6 @@
 		return goto(url, { replace: true, shallow: true, state: page.state });
 	}
 
-	function createLiveEnvelope(state: CalculatorState = calculator) {
-		return createSnapshotEnvelope({
-			title: workspaceMode === 'live-edit' && liveLocalBuildId
-				? localLibrary.builds.find((build) => build.id === liveLocalBuildId)?.name ?? displayedBuildTitle
-				: displayedBuildTitle,
-			state,
-			createdAt: liveEditBaseEnvelope?.createdAt ?? liveBuild?.snapshot.createdAt
-		});
-	}
-
-	function hasUnsavedLiveChanges() {
-		if (!liveEditBaseEnvelope || workspaceMode !== 'live-edit') return false;
-		return buildLiveBuildChanges(liveEditBaseEnvelope, createLiveEnvelope()).length > 0;
-	}
-
 	async function openSnapshotLink(hash: string, generation: number) {
 		sharingError = null;
 		try {
@@ -971,38 +956,53 @@
 	}
 
 	async function openLiveBuildLink(slug: string, generation: number) {
+		const connection = ++liveConnectionGeneration;
 		sharingError = null;
-		liveSyncState = 'loading';
+		liveSyncState = navigator.onLine ? 'loading' : 'offline';
+		const isCurrent = () => generation === locationGeneration && connection === liveConnectionGeneration && slug === liveSlug;
 		try {
-			const db = await getJazzDb();
-			const { build } = await fetchLiveBuild(slug, db);
-			if (generation !== locationGeneration || slug !== liveSlug) return;
+			// A view link is public. Don't put device provisioning on the path to first paint.
+			const session = getJazzDb().then(() => null, (error: unknown) => error);
+			const { build } = await fetchLiveBuild(slug);
+			if (!isCurrent()) return;
 			liveBuild = build;
-			liveEditBaseEnvelope = build.snapshot;
-			snapshotEnvelope = null;
-			snapshotCompatibility = null;
 			setCalculatorState(build.snapshot.state);
-			liveSyncState = 'synced';
 			if (pendingEditSecret) editLinkConfirmOpen = true;
+			const error = await session;
+			if (!isCurrent()) return;
+			if (error) throw error;
+			liveSyncState = navigator.onLine ? 'synced' : 'offline';
 		} catch (error) {
-			if (generation !== locationGeneration) return;
-			handleLiveError(error, 'Shared build unavailable. The link is invalid or sharing was stopped.');
+			if (!isCurrent()) return;
+			handleLiveError(error, liveBuild ? 'Unable to follow changes. Retry to reconnect.' : 'This live build could not be loaded.');
 		}
+	}
+
+	// Use the last acknowledged fields, including on reload after an offline edit.
+	function reconnectBase(local: LocalBuild, remote: LiveBuildResource): LiveBuildContent {
+		const share = local.liveShare;
+		return {
+			title: share?.lastSyncedTitle ?? (share?.revision === remote.revision ? remote.title : local.name),
+			state: share?.lastSyncedState ?? (share?.revision === remote.revision ? remote.snapshot.state : local.state)
+		};
 	}
 
 	async function connectActiveLiveShare() {
 		const build = getActiveLocalBuild(localLibrary);
 		const share = build.liveShare;
 		if (!share) return;
-		const generation = ++liveConnectionGeneration;
+		invalidateLiveConnection();
+		const generation = liveConnectionGeneration;
 		const buildId = build.id;
 		const slug = share.publicSlug;
 		const editSecret = share.editSecret ?? null;
 		liveSlug = slug;
 		liveLocalBuildId = buildId;
 		currentEditSecret = editSecret;
+		workspaceMode = 'live-edit';
 		liveSyncState = navigator.onLine ? 'loading' : 'offline';
 		sharingError = null;
+		if (!navigator.onLine) return;
 		try {
 			const db = await getJazzDb();
 			const { build: remote } = await fetchLiveBuild(slug, db);
@@ -1021,30 +1021,10 @@
 				return;
 			}
 
-			workspaceMode = 'live-edit';
-			const lastSyncedState = share.lastSyncedState;
-			liveEditBaseEnvelope = lastSyncedState
-				? createSnapshotEnvelope({
-						title: remote.title,
-						state: lastSyncedState,
-						createdAt: remote.snapshot.createdAt
-					})
-				: remote.snapshot;
-
-			if (
-				(lastSyncedState && serializeState(lastSyncedState) === serializeState(build.state)) ||
-				(!lastSyncedState && share.revision < remote.revision)
-			) {
-				setCalculatorState(remote.snapshot.state);
-				recordLiveSync(
-					remote,
-					remote.snapshot.state,
-					remote.snapshot.state,
-					buildId,
-					editSecret
-				);
+			if (active.liveShare.editGeneration !== undefined && active.liveShare.editGeneration !== remote.editGeneration) {
+				currentEditSecret = null;
 			}
-			liveSyncState = hasUnsavedLiveChanges() ? 'syncing' : 'synced';
+			reconcileLiveBuild(remote, reconnectBase(active, remote));
 		} catch (error) {
 			if (generation !== liveConnectionGeneration) return;
 			if (
@@ -1074,65 +1054,61 @@
 	}
 
 	function declineEditLink() {
+		editLinkError = null;
 		stripEditSecret();
 		editLinkConfirmOpen = false;
 	}
 
 	function handleEditLinkDialogChange(open: boolean) {
+		if (acceptingEdit) return;
 		editLinkConfirmOpen = open;
-		if (!open && pendingEditSecret) stripEditSecret();
+		if (!open && pendingEditSecret) declineEditLink();
 	}
 
 	async function acceptEditLink() {
-		if (!liveSlug || !pendingEditSecret || !liveBuild) return;
-		const generation = locationGeneration;
+		if (acceptingEdit || !liveSlug || !pendingEditSecret || !liveBuild) return;
+		const generation = liveConnectionGeneration;
 		const slug = liveSlug;
-		const requestedSecret = pendingEditSecret;
-		liveSyncState = 'syncing';
+		const secret = pendingEditSecret;
+		acceptingEdit = true;
+		editLinkError = null;
 		sharingError = null;
 		try {
 			const db = await getJazzDb();
-			const response = await redeemLiveBuildEdit(db, slug, requestedSecret);
-			if (generation !== locationGeneration || slug !== liveSlug) return;
-			const secret = requestedSecret;
-			stripEditSecret();
-			editLinkConfirmOpen = false;
-			liveBuild = response.build;
-			liveEditBaseEnvelope = response.build.snapshot;
+			const { build } = await redeemLiveBuildEdit(db, slug, secret);
+			if (generation !== liveConnectionGeneration || slug !== liveSlug) return;
+			const existing = localLibrary.builds.find((item) => item.liveShare?.publicSlug === slug);
+			const library = existing
+				? setActiveLocalBuild(localLibrary, existing.id)
+				: addLocalBuild(localLibrary, { name: build.title, state: build.snapshot.state });
+			const local = getActiveLocalBuild(library);
+			const observed = observedMetadata;
+			invalidateLiveConnection();
+			liveLocalBuildId = local.id;
 			currentEditSecret = secret;
-
-			let nextLibrary = localLibrary;
-			let localBuild = nextLibrary.builds.find(
-				(build) => build.liveShare?.publicSlug === response.build.publicSlug
-			);
-			if (!localBuild) {
-				nextLibrary = addLocalBuild(nextLibrary, {
-					name: response.build.title,
-					state: response.build.snapshot.state
-				});
-				localBuild = getActiveLocalBuild(nextLibrary);
-			} else {
-				nextLibrary = setActiveLocalBuild(nextLibrary, localBuild.id);
-				nextLibrary = updateLocalBuildState(nextLibrary, localBuild.id, response.build.snapshot.state);
-			}
-			nextLibrary = updateLocalBuildLiveShare(nextLibrary, localBuild.id, {
-				publicSlug: response.build.publicSlug,
-				editSecret: secret,
-				revision: response.build.revision,
-				lastSyncedState: response.build.snapshot.state
+			// An existing draft may have offline edits. Keep its original sync base
+			// until the merge succeeds, even if the user reloads during a conflict.
+			localLibrary = local.liveShare ? library : updateLocalBuildLiveShare(library, local.id, {
+				publicSlug: slug, revision: build.revision
 			});
-			persistLocalLibrary(nextLibrary);
-			liveLocalBuildId = localBuild.id;
-			liveConnectionGeneration += 1;
 			workspaceMode = 'live-edit';
-			setCalculatorState(response.build.snapshot.state);
-			liveSyncState = 'synced';
+			liveBuild = build;
+			setCalculatorState(local.state);
+			reconcileLiveBuild(build, reconnectBase(local, build));
+			// Refresh resumes this attached draft. Explicit view links stay read-only.
+			void replaceCurrentHash();
+			if (observed) void handleLiveRevision(observed);
 		} catch (error) {
-			if (generation !== locationGeneration || slug !== liveSlug) return;
-			stripEditSecret();
-			editLinkConfirmOpen = false;
-			workspaceMode = 'live-view';
-			handleLiveError(error, 'Edit access unavailable. You can keep viewing or fork this build.');
+			if (generation !== liveConnectionGeneration || slug !== liveSlug) return;
+			if (error instanceof LiveBuildApiError && ['forbidden', 'bad_request', 'expired', 'not_found'].includes(error.code)) {
+				stripEditSecret();
+				editLinkConfirmOpen = false;
+				editLinkError = 'This edit link is no longer valid. Ask the owner for a new link or keep viewing.';
+			} else {
+				editLinkError = 'Could not open for editing. Check your connection and try again.';
+			}
+		} finally {
+			if (generation === liveConnectionGeneration) acceptingEdit = false;
 		}
 	}
 
@@ -1175,6 +1151,8 @@
 			persistLocalLibrary(updateLocalBuildLiveShare(localLibrary, localBuildId, {
 				publicSlug: response.build.publicSlug,
 				editSecret: response.editSecret,
+				editGeneration: response.build.editGeneration,
+				lastSyncedTitle: response.build.title,
 				revision: response.build.revision,
 				lastSyncedState: response.build.snapshot.state
 			}));
@@ -1183,7 +1161,6 @@
 				getActiveLocalBuild(localLibrary).id !== localBuildId
 			) return;
 			liveBuild = response.build;
-			liveEditBaseEnvelope = response.build.snapshot;
 			liveSlug = response.build.publicSlug;
 			liveLocalBuildId = localBuildId;
 			currentEditSecret = response.editSecret;
@@ -1199,18 +1176,14 @@
 	}
 
 	async function saveLiveBuildNow(): Promise<void> {
-		liveSaveRequested = true;
-		if (liveLinkRotationInProgress) return;
 		if (liveSaveInFlight) return liveSaveInFlight;
-
+		if (liveConflict || !navigator.onLine || liveLinkRotationInProgress) return;
+		if (!liveDirty || liveSyncState === 'error') return;
 		const operation = (async () => {
-			while (liveSaveRequested) {
-				liveSaveRequested = false;
-				const saved = await saveLiveBuildPass();
-				if (!saved) break;
-				if (workspaceMode === 'live-edit' && hasUnsavedLiveChanges()) {
-					liveSaveRequested = true;
-				}
+			// Only one writer per connection. Recheck after each acknowledgement in
+			// case another edit (including an undo) arrived while the request ran.
+			while (await saveLiveBuildPass()) {
+				if (!liveDirty) break;
 			}
 		})();
 		liveSaveInFlight = operation;
@@ -1222,20 +1195,14 @@
 	}
 
 	async function saveLiveBuildPass(): Promise<boolean> {
-		if (workspaceMode !== 'live-edit' || !liveBuild || !liveEditBaseEnvelope || !liveSlug) {
-			return false;
-		}
+		if (!liveDraft || !liveBuild || !liveSlug || liveConflict) return false;
 		const generation = liveConnectionGeneration;
 		const slug = liveSlug;
 		const localBuildId = liveLocalBuildId;
-		const editSecret = currentEditSecret;
 		const baseRevision = liveBuild.revision;
-		const nextEnvelope = createLiveEnvelope();
-		const changes = buildLiveBuildChanges(liveEditBaseEnvelope, nextEnvelope);
-		if (changes.length === 0) {
-			liveSyncState = 'synced';
-			return false;
-		}
+		const sent = liveDraft;
+		const changes = buildLiveBuildChanges(liveBuild.snapshot, sent);
+		if (changes.length === 0) return false;
 
 		liveSyncState = navigator.onLine ? 'syncing' : 'offline';
 		if (!navigator.onLine) return false;
@@ -1252,25 +1219,12 @@
 				liveSlug !== slug ||
 				liveLocalBuildId !== localBuildId
 			) return false;
-			liveBuild = build;
-			liveEditBaseEnvelope = build.snapshot;
-			clearLiveConflict();
-			recordLiveSync(
-				build,
-				build.snapshot.state,
-				calculator,
-				localBuildId,
-				editSecret
-			);
-			liveSyncState = hasUnsavedLiveChanges() ? 'syncing' : 'synced';
-			return true;
+			reconcileLiveBuild(build, sent);
+			return !liveConflict;
 		} catch (error) {
 			if (generation !== liveConnectionGeneration || liveSlug !== slug) return false;
 			if (error instanceof LiveBuildApiError && error.code === 'conflict' && error.build) {
-				liveConflict = true;
-				conflictRemoteBuild = error.build;
-				liveSyncState = 'error';
-				sharingError = 'The same field changed elsewhere. Load the shared version or fork your local edits.';
+				showLiveConflict(error.build);
 				return false;
 			}
 			if (
@@ -1287,83 +1241,138 @@
 		}
 	}
 
-	function recordLiveSync(
-		build: LiveBuildResource,
-		syncedState: CalculatorState,
-		localState: CalculatorState = syncedState,
-		localBuildId: string | null = liveLocalBuildId,
-		editSecret: string | null = currentEditSecret
-	) {
-		rememberRecoveredLiveBuild(build);
-		if (!localBuildId) return;
-		const localBuild = localLibrary.builds.find((candidate) => candidate.id === localBuildId);
-		if (!localBuild || localBuild.liveShare?.publicSlug !== build.publicSlug) return;
-		const stillCurrentSecret =
-			liveSlug === build.publicSlug && currentEditSecret
-				? currentEditSecret
-				: editSecret === localBuild.liveShare.editSecret
-					? editSecret
-					: localBuild.liveShare.editSecret;
-		let nextLibrary = updateLocalBuildState(localLibrary, localBuildId, localState);
-		nextLibrary = updateLocalBuildLiveShare(nextLibrary, localBuildId, {
+	function showLiveConflict(remote: LiveBuildResource) {
+		conflictRemoteBuild = remote;
+		liveSyncState = 'error';
+		sharingError = 'Choose the shared version or keep your edits in a separate draft.';
+	}
+
+	const conflictDetail = $derived.by(() => {
+		if (!conflictRemoteBuild || !liveDraft) return null;
+		const changes = buildLiveBuildChanges(conflictRemoteBuild.snapshot, liveDraft);
+		if (changes.length !== 1) return null;
+		const { path, before, after } = changes[0];
+		const parts = /^\/state\/(stats[AB]?)\/(\w+)\/([01])$/.exec(path);
+		if (!parts) return null;
+		const panel = parts[1] === 'statsA' ? 'a' : parts[1] === 'statsB' ? 'b' : 'base';
+		const key = parts[2] as StatKey;
+		const label = collaborationTargetLabel(statCollaborationTarget(panel, key, parts[3] === '0' ? 0 : 1));
+		return { label, shared: before || 'blank', local: after || 'blank' };
+	});
+
+	function applyLiveState(state: CalculatorState) {
+		const serialized = JSON.stringify(state);
+		if (serialized !== JSON.stringify(calculator)) {
+			// Remote changes must not reset filters or discard a decimal/sign being typed.
+			const active = focusedField;
+			const draft = draftStatInputs[focusedStatInput];
+			const panel = active?.panelId === 'a' ? 'statsA' : active?.panelId === 'b' ? 'statsB' : 'stats';
+			draftStatInputs = active && draft !== undefined &&
+				state[panel][active.key][active.index] === calculator[panel][active.key][active.index]
+				? { [focusedStatInput]: draft }
+				: {};
+			calculator = state;
+		}
+		lastLocalStateJson = serialized;
+		lastLocalAutosaveAttemptJson = serialized;
+	}
+
+	function libraryWithLiveSync(build: LiveBuildResource, content: LiveBuildContent) {
+		if (!liveLocalBuildId || activeLocalBuild.liveShare?.publicSlug !== build.publicSlug) return localLibrary;
+		let next = updateLocalBuildState(localLibrary, liveLocalBuildId, content.state);
+		if (activeLocalBuild.name !== content.title) next = renameLocalBuild(next, liveLocalBuildId, content.title);
+		return updateLocalBuildLiveShare(next, liveLocalBuildId, {
 			publicSlug: build.publicSlug,
-			...(stillCurrentSecret ? { editSecret: stillCurrentSecret } : {}),
+			...(currentEditSecret ? { editSecret: currentEditSecret } : {}),
+			editGeneration: build.editGeneration,
 			revision: build.revision,
-			lastSyncedState: syncedState
+			lastSyncedTitle: build.title,
+			lastSyncedState: build.snapshot.state
 		});
-		persistLocalLibrary(nextLibrary);
+	}
+
+	function recordLiveSync(build: LiveBuildResource, content: LiveBuildContent) {
+		rememberRecoveredLiveBuild(build);
+		persistLocalLibrary(libraryWithLiveSync(build, content));
+	}
+
+	function reconcileLiveBuild(build: LiveBuildResource, base: LiveBuildContent) {
+		if (!liveDraft) return;
+		const { content, conflict } = mergeLiveBuildContent(base, liveDraft, build.snapshot);
+		if (conflict) {
+			showLiveConflict(build);
+			return;
+		}
+		liveBuild = build;
+		applyLiveState(content.state);
+		recordLiveSync(build, content);
+		sharingError = null;
+		liveSyncState = navigator.onLine ? 'synced' : 'offline';
 	}
 
 	async function refreshLiveBuild() {
-		if (!liveSlug) return;
-		const generation = liveConnectionGeneration;
-		const slug = liveSlug;
-		const localBuildId = liveLocalBuildId;
+		if (!liveSlug || !liveBuild || !navigator.onLine) return;
+		if (liveRefreshInFlight) return liveRefreshInFlight;
+		const operation = fetchLiveUpdate(liveSlug, liveConnectionGeneration);
+		liveRefreshInFlight = operation;
 		try {
-			const db = await getJazzDb();
+			await operation;
+		} finally {
+			if (liveRefreshInFlight === operation) liveRefreshInFlight = null;
+		}
+	}
+
+	async function fetchLiveUpdate(slug: string, generation: number) {
+		const isCurrent = () => generation === liveConnectionGeneration && slug === liveSlug;
+		try {
+			const db = workspaceMode === 'live-edit' ? await getJazzDb() : undefined;
+			if (!isCurrent()) return;
 			const { build } = await fetchLiveBuild(slug, db);
-			if (generation !== liveConnectionGeneration || slug !== liveSlug) return;
-			if (workspaceMode === 'live-edit' && build.role === 'viewer') {
-				detachRevokedLiveShare(
-					'Edit access was revoked. Your local draft was kept unchanged.'
-				);
-				return;
-			}
-			if (workspaceMode === 'live-edit' && hasUnsavedLiveChanges()) {
-				void saveLiveBuildNow();
-				return;
-			}
-			liveBuild = build;
-			liveEditBaseEnvelope = build.snapshot;
-			setCalculatorState(build.snapshot.state);
+			// A save may have started while this read was in flight.
+			if (liveSaveInFlight) await liveSaveInFlight;
+			if (!isCurrent() || !liveBuild || build.revision < liveBuild.revision ||
+				build.editGeneration < liveBuild.editGeneration) return;
 			if (workspaceMode === 'live-edit') {
-				recordLiveSync(
-					build,
-					build.snapshot.state,
-					build.snapshot.state,
-					localBuildId
-				);
+				if (build.role === 'viewer') {
+					detachRevokedLiveShare('Edit access was revoked. Your local draft was kept unchanged.');
+					return;
+				}
+				if (build.editGeneration !== liveBuild.editGeneration) currentEditSecret = null;
+				if (liveConflict) {
+					conflictRemoteBuild = build;
+					return;
+				}
+				reconcileLiveBuild(build, liveBuild.snapshot);
+			} else {
+				liveBuild = build;
+				applyLiveState(build.snapshot.state);
+				sharingError = null;
+				liveSyncState = navigator.onLine ? 'synced' : 'offline';
 			}
-			liveSyncState = 'synced';
 		} catch (error) {
-			if (generation !== liveConnectionGeneration || slug !== liveSlug) return;
-			if (
-				workspaceMode === 'live-edit' &&
-				error instanceof LiveBuildApiError &&
-				(error.code === 'forbidden' || error.code === 'not_found' || error.code === 'expired')
-			) {
-				detachRevokedLiveShare(
-					'This live share is no longer writable. Your local draft was kept unchanged.'
-				);
+			if (!isCurrent()) return;
+			if (error instanceof LiveBuildApiError && ['forbidden', 'not_found', 'expired'].includes(error.code)) {
+				if (workspaceMode === 'live-edit') {
+					detachRevokedLiveShare('This live share is no longer writable. Your local draft was kept unchanged.');
+				} else {
+					handleLiveUnavailable();
+				}
 				return;
 			}
 			handleLiveError(error, 'Could not refresh the shared build.');
 		}
 	}
 
-	function handleLiveRevision(revision: number, editGenerationChanged = false) {
-		if (!liveBuild || (!editGenerationChanged && revision === liveBuild.revision)) return;
-		void refreshLiveBuild();
+	async function handleLiveRevision(metadata: LiveBuildMetadata) {
+		observedMetadata = metadata;
+		const generation = liveConnectionGeneration;
+		// Most notifications during a write are our own echo. Check against its acknowledgement.
+		if (liveSaveInFlight) await liveSaveInFlight;
+		if (liveRefreshInFlight) await liveRefreshInFlight;
+		const current = conflictRemoteBuild ?? liveBuild;
+		if (generation !== liveConnectionGeneration || !current || liveLinkRotationInProgress ||
+			!needsLiveRefresh(current, metadata)) return;
+		await refreshLiveBuild();
 	}
 
 	function handleLiveUnavailable() {
@@ -1371,14 +1380,15 @@
 			void refreshLiveBuild();
 			return;
 		}
+		invalidateLiveConnection();
+		buildsSharingOpen = false;
 		liveBuild = null;
-		liveEditBaseEnvelope = null;
-		setCalculatorState(createDefaultState());
 		liveSyncState = 'error';
-		sharingError = 'Shared build unavailable. It may have expired or sharing was stopped.';
+		sharingError = 'The link may have expired or the owner may have stopped sharing.';
 	}
 
 	function detachRevokedLiveShare(message: string) {
+		forgetRecoveredLiveBuild(liveSlug);
 		const localBuildId = liveLocalBuildId;
 		invalidateLiveConnection();
 		if (localBuildId && localLibrary.builds.some((build) => build.id === localBuildId)) {
@@ -1386,7 +1396,6 @@
 		}
 		workspaceMode = 'device';
 		liveBuild = null;
-		liveEditBaseEnvelope = null;
 		liveSlug = '';
 		liveLocalBuildId = null;
 		currentEditSecret = null;
@@ -1398,51 +1407,48 @@
 	}
 
 	function handleLiveError(error: unknown, fallback: string) {
-		sharingError = error instanceof Error ? error.message : fallback;
+		if (liveConflict) return;
+		sharingError = error instanceof LiveBuildApiError ? error.message : fallback;
 		liveSyncState = navigator.onLine ? 'error' : 'offline';
 	}
 
 	async function pinCurrentLiveShare(pinned: boolean) {
-		if (!liveSlug) return;
+		if (!liveSlug || !liveBuild) return;
 		const generation = liveConnectionGeneration;
 		const slug = liveSlug;
 		const db = await getJazzDb();
 		const { build } = await setLiveBuildPinned(db, slug, pinned);
 		if (generation !== liveConnectionGeneration || slug !== liveSlug) return;
-		liveBuild = build;
-		rememberRecoveredLiveBuild(build);
+		if (!build.pinned && build.expiresAt && Date.parse(build.expiresAt) <= Date.now()) {
+			detachRevokedLiveShare('The unpinned link expired. Your draft is still on this device.');
+			return;
+		}
+		liveBuild = { ...liveBuild, pinned: build.pinned, expiresAt: build.expiresAt };
+		rememberRecoveredLiveBuild(liveBuild);
+		if (needsLiveRefresh(liveBuild, build)) await refreshLiveBuild();
 	}
 
 	async function rotateCurrentEditLink() {
 		if (!liveSlug || liveLinkRotationInProgress) return;
+		const slug = liveSlug;
+		const connection = liveConnectionGeneration;
 		await saveLiveBuildNow();
-		if (!liveSlug || workspaceMode !== 'live-edit') return;
+		if (slug !== liveSlug || connection !== liveConnectionGeneration || workspaceMode !== 'live-edit' || !liveBuild) return;
+		if (liveConflict || liveDirty) throw new Error('Sync your edits before replacing the link.');
 		liveLinkRotationInProgress = true;
 		const generation = ++liveConnectionGeneration;
-		const slug = liveSlug;
-		const localBuildId = liveLocalBuildId;
+		liveRefreshInFlight = null;
 		try {
 			const db = await getJazzDb();
 			const response = await rotateLiveBuildEditLink(db, slug);
 			if (generation !== liveConnectionGeneration || slug !== liveSlug) return;
-			// Invalidate any refresh or save that started while the rotation request was in flight.
-			liveConnectionGeneration += 1;
-			liveBuild = response.build;
-			rememberRecoveredLiveBuild(response.build);
-			liveEditBaseEnvelope = response.build.snapshot;
 			currentEditSecret = response.editSecret;
-			if (localBuildId) {
-				persistLocalLibrary(updateLocalBuildLiveShare(localLibrary, localBuildId, {
-					publicSlug: slug,
-					editSecret: response.editSecret,
-					revision: response.build.revision,
-					lastSyncedState: response.build.snapshot.state
-				}));
-			}
+			reconcileLiveBuild(response.build, liveBuild.snapshot);
 		} finally {
-			liveLinkRotationInProgress = false;
-			if (workspaceMode === 'live-edit' && (liveSaveRequested || hasUnsavedLiveChanges())) {
-				void saveLiveBuildNow();
+			if (generation === liveConnectionGeneration) {
+				liveLinkRotationInProgress = false;
+				if (liveDirty) void saveLiveBuildNow();
+				if (observedMetadata) void handleLiveRevision(observedMetadata);
 			}
 		}
 	}
@@ -1460,7 +1466,6 @@
 			persistLocalLibrary(updateLocalBuildLiveShare(localLibrary, localBuildId, undefined));
 		}
 		liveBuild = null;
-		liveEditBaseEnvelope = null;
 		invalidateLiveConnection();
 		liveSlug = '';
 		currentEditSecret = null;
@@ -1468,18 +1473,21 @@
 		workspaceMode = 'device';
 		clearLiveConflict();
 		liveSyncState = 'idle';
+		sharingError = null;
 		showWorkbenchApplyNotice('Sharing stopped. Draft kept on this device.');
 		void replaceCurrentHash();
 	}
 
-	function openLocalBuild(buildId: string, clearLocation = true) {
+	function openLocalBuild(buildId: string) {
+		persistLocalLibrary(setActiveLocalBuild(localLibrary, buildId));
+		displayActiveBuild();
+	}
+
+	function displayActiveBuild(clearLocation = true) {
 		invalidateLiveConnection();
-		const nextLibrary = setActiveLocalBuild(localLibrary, buildId);
-		persistLocalLibrary(nextLibrary);
-		const build = getActiveLocalBuild(nextLibrary);
+		const build = getActiveLocalBuild(localLibrary);
 		workspaceMode = 'device';
 		liveBuild = null;
-		liveEditBaseEnvelope = null;
 		liveSlug = '';
 		liveLocalBuildId = null;
 		currentEditSecret = null;
@@ -1498,7 +1506,7 @@
 	function createDeviceBuild(name: string) {
 		const nextLibrary = addLocalBuild(localLibrary, { name });
 		persistLocalLibrary(nextLibrary);
-		openLocalBuild(nextLibrary.activeBuildId);
+		displayActiveBuild();
 	}
 
 	function renameDeviceBuild(buildId: string, name: string) {
@@ -1508,14 +1516,14 @@
 	function duplicateDeviceBuild(buildId: string) {
 		const nextLibrary = duplicateLocalBuild(localLibrary, buildId);
 		persistLocalLibrary(nextLibrary);
-		openLocalBuild(nextLibrary.activeBuildId);
+		displayActiveBuild();
 	}
 
 	function deleteDeviceBuild(buildId: string) {
 		const wasCurrent = buildId === localLibrary.activeBuildId;
 		const nextLibrary = deleteLocalBuild(localLibrary, buildId);
 		persistLocalLibrary(nextLibrary);
-		if (wasCurrent) openLocalBuild(nextLibrary.activeBuildId);
+		if (wasCurrent) displayActiveBuild();
 	}
 
 	function resetDeviceBuild(buildId: string) {
@@ -1525,29 +1533,35 @@
 	}
 
 	function forkCurrentToDrafts() {
-		const nextLibrary = addLocalBuild(localLibrary, {
-			name: `${displayedBuildTitle} copy`,
-			state: calculator
-		});
-		persistLocalLibrary(nextLibrary);
-		openLocalBuild(nextLibrary.activeBuildId);
+		const name = `${displayedBuildTitle} copy`;
+		const state = normalizeState(calculator);
+		// Save the copy and restore the linked draft in a single storage write.
+		const library = conflictRemoteBuild
+			? libraryWithLiveSync(conflictRemoteBuild, conflictRemoteBuild.snapshot)
+			: localLibrary;
+		const next = addLocalBuild(library, { name, state });
+		const previous = localLibrary;
+		if (!persistLocalLibrary(next)) {
+			localLibrary = previous;
+			return;
+		}
+		displayActiveBuild();
 		showDraftNotice('Saved a copy on this device.');
 	}
 
 	function openMyDrafts() {
-		openLocalBuild(localLibrary.activeBuildId);
+		if (readOnlyWorkspace) displayActiveBuild();
 		openBuilds('drafts');
 	}
 
 	function loadSharedConflictVersion() {
 		if (!conflictRemoteBuild) return;
 		liveBuild = conflictRemoteBuild;
-		liveEditBaseEnvelope = conflictRemoteBuild.snapshot;
-		setCalculatorState(conflictRemoteBuild.snapshot.state);
-		recordLiveSync(conflictRemoteBuild, conflictRemoteBuild.snapshot.state);
+		applyLiveState(liveBuild.snapshot.state);
+		recordLiveSync(liveBuild, liveBuild.snapshot);
 		clearLiveConflict();
 		sharingError = null;
-		liveSyncState = 'synced';
+		liveSyncState = navigator.onLine ? 'synced' : 'offline';
 	}
 
 	async function attachRecoveredLiveShareToDevice(publicSlug: string) {
@@ -1605,7 +1619,6 @@
 		invalidateLiveConnection();
 		workspaceMode = 'live-edit';
 		liveBuild = recoveredBuild;
-		liveEditBaseEnvelope = recoveredBuild.snapshot;
 		liveSlug = recoveredBuild.publicSlug;
 		liveLocalBuildId = attached.buildId;
 		currentEditSecret = null;
@@ -1626,6 +1639,7 @@
 	}
 
 	async function revealRecoveryPhrase() {
+		const { RecoveryPhrase } = await import('jazz-tools/passphrase');
 		const session = await jazzAuth.getSession();
 		recoveryPhrase = RecoveryPhrase.fromSecret(session.exportDeviceKey());
 		recoveryDialogOpen = true;
@@ -1638,6 +1652,7 @@
 	}
 
 	async function restoreLiveShareIdentity(phrase: string) {
+		const { RecoveryPhrase } = await import('jazz-tools/passphrase');
 		const recoveredSecret = RecoveryPhrase.toSecret(phrase);
 		window.sessionStorage.setItem(RECOVERY_CONTINUATION_KEY, 'pending');
 		recoveredLiveBuilds = [];
@@ -1654,16 +1669,33 @@
 		window.location.reload();
 	}
 
-	function handleJazzRuntimeError(error: unknown) {
+	function handleJazzRuntimeError(error: unknown, reset: () => void) {
+		resetLiveRoom = reset;
 		if (liveSlug) {
 			handleLiveError(error, 'The live connection could not start.');
 		}
 	}
 
 	async function retrySharing() {
-		if (liveConflict) return;
-		if (workspaceMode === 'live-edit' && liveBuild) {
-			await saveLiveBuildNow();
+		if (liveConflict || !navigator.onLine) return;
+		if (liveBuild && liveSlug) {
+			const generation = liveConnectionGeneration;
+			liveSyncState = 'loading';
+			sharingError = null;
+			try {
+				const db = await getJazzDb();
+				if (generation !== liveConnectionGeneration) return;
+				const link = db.getSyncStatus().link;
+				if (link.state === 'offline' && !link.retrying) await db.reconnect();
+				if (generation !== liveConnectionGeneration) return;
+				resetLiveRoom?.();
+				resetLiveRoom = undefined;
+			} catch (error) {
+				if (generation === liveConnectionGeneration) handleLiveError(error, 'Could not reconnect to live updates.');
+				return;
+			}
+			if (liveDirty) await saveLiveBuildNow();
+			else await refreshLiveBuild();
 			return;
 		}
 		if (liveSlug && workspaceMode === 'live-view') {
@@ -1682,11 +1714,15 @@
 	}
 
 	function handleOnline() {
-		if (workspaceMode === 'live-edit' || workspaceMode === 'live-view') void retrySharing();
+		if (liveConflict) {
+			void refreshLiveBuild();
+		} else if (workspaceMode === 'live-edit' || workspaceMode === 'live-view') {
+			void retrySharing();
+		}
 	}
 
 	function handleOffline() {
-		if (workspaceMode === 'live-edit') liveSyncState = 'offline';
+		if (workspaceMode === 'live-edit' || workspaceMode === 'live-view') liveSyncState = 'offline';
 	}
 
 	function handleVisibilityChange() {
@@ -1758,7 +1794,7 @@
 					state
 				});
 				persistLocalLibrary(nextLibrary);
-				openLocalBuild(nextLibrary.activeBuildId);
+				displayActiveBuild();
 				showDraftNotice('Build backup imported.');
 				return;
 			} catch {
@@ -2038,7 +2074,7 @@
 		const draft = draftStatInputs[focusedStatInput];
 		if (draft && incompleteNumber(cleanNumericText(draft))) setDraftStatInput(focusedStatInput, '');
 		focusedField = null;
-		if (workspaceMode === 'live-edit') void saveLiveBuildNow();
+		if (liveDirty) void saveLiveBuildNow();
 	}
 
 	function clearStatValue(stats: UiStats, panelId: WorkbenchPanelId, key: StatKey, index: 0 | 1) {
@@ -2166,32 +2202,36 @@
 </svelte:head>
 
 <svelte:boundary onerror={handleJazzRuntimeError}>
-	{#if liveSlug && jazzAuth.session}
-		<JazzProvider session={jazzAuth.session}>
-			{#snippet loading()}{/snippet}
-			{#key liveSlug}
-				<LiveBuildSubscription
-					slug={liveSlug}
-					onRevision={handleLiveRevision}
-					onUnavailable={handleLiveUnavailable}
-					onError={(error) => handleLiveError(error, 'The live connection was interrupted.')}
-				>
-					{#snippet children(buildId, generation)}
-						{#if collaborationMode}
-							<LiveBuildPresence
-								{buildId}
-								{generation}
-								slug={liveSlug}
-								mode={collaborationMode}
-								role={collaborationRole}
-								target={workspaceMode === 'live-edit' ? collaborationTarget : null}
-								onParticipants={handleCollaborationParticipants}
-							/>
-						{/if}
-					{/snippet}
-				</LiveBuildSubscription>
-			{/key}
-		</JazzProvider>
+	{#if liveSlug}
+		{#await import('#lib/live-builds/room.js') then { JazzProvider, LiveBuildSubscription, LiveBuildPresence }}
+			{#if liveBuild && jazzAuth.session}
+				<JazzProvider session={jazzAuth.session}>
+					{#snippet loading()}{/snippet}
+					{#key liveSlug}
+						<LiveBuildSubscription
+							slug={liveSlug}
+							onRevision={handleLiveRevision}
+							onUnavailable={handleLiveUnavailable}
+							onError={(error) => handleLiveError(error, 'The live connection was interrupted.')}
+						>
+							{#snippet children(buildId, generation)}
+								{#if collaborationMode}
+									<LiveBuildPresence
+										{buildId}
+										{generation}
+										slug={liveSlug}
+										mode={collaborationMode}
+										role={collaborationRole}
+										target={workspaceMode === 'live-edit' ? collaborationTarget : null}
+										onParticipants={handleCollaborationParticipants}
+									/>
+								{/if}
+							{/snippet}
+						</LiveBuildSubscription>
+					{/key}
+				</JazzProvider>
+			{/if}
+		{/await}
 	{/if}
 </svelte:boundary>
 
@@ -2205,7 +2245,7 @@
 />
 
 {#if storageError && !storageErrorDismissed && !readOnlyWorkspace}
-	<div class="fixed inset-x-4 top-4 z-50 mx-auto max-w-xl">
+	<div class="fixed inset-x-4 top-4 z-[60] mx-auto max-w-xl">
 		<Alert.Root variant="destructive" class="shadow-lg">
 			<AlertTriangleIcon />
 			<Alert.Title>Changes are not being saved on this device</Alert.Title>
@@ -2219,17 +2259,36 @@
 	</div>
 {/if}
 
-{#if sharingError && readOnlyWorkspace && !snapshotNeedsFrozenResults}
-	<div class="fixed inset-x-4 top-4 z-50 mx-auto max-w-xl">
-		<Alert.Root variant={sharedWorkspaceReady ? 'default' : 'destructive'} class="shadow-lg">
-			<AlertTriangleIcon />
-			<Alert.Title>{sharedWorkspaceReady ? 'Shared build notice' : 'Shared build unavailable'}</Alert.Title>
-			<Alert.Description>{sharingError}</Alert.Description>
-			<div class="col-span-full mt-3 flex flex-wrap gap-2">
-				{#if liveSlug && !liveBuild}
+{#if readOnlyWorkspace && !sharedWorkspaceReady}
+	<main class="mx-auto grid min-h-dvh max-w-md content-center gap-4 px-5">
+		<Card.Root class="snapshot-card">
+			<Card.Header>
+				<img src={mascot} alt="" width="46" height="46" />
+				{#if sharingError || liveSyncState === 'offline'}
+					<Card.Title role="alert">{liveSyncState === 'offline' ? 'You’re offline' : 'Shared build unavailable'}</Card.Title>
+					<Card.Description>
+						{liveSyncState === 'offline' ? 'This build will open when your connection returns.' : sharingError}
+					</Card.Description>
+				{:else}
+					<Card.Title class="flex items-center gap-2" role="status"><Spinner /> Loading shared build…</Card.Title>
+				{/if}
+			</Card.Header>
+			<Card.Footer class="gap-2">
+				{#if liveSlug && liveSyncState === 'error'}
 					<Button size="sm" variant="outline" onclick={retrySharing}>Retry</Button>
 				{/if}
 				<Button size="sm" onclick={openMyDrafts}>Open my drafts</Button>
+			</Card.Footer>
+		</Card.Root>
+	</main>
+{:else if (editLinkError && !editLinkConfirmOpen) || (sharingError && workspaceMode === 'snapshot-view' && !snapshotNeedsFrozenResults)}
+	<div class="fixed inset-x-4 top-4 z-50 mx-auto max-w-xl">
+		<Alert.Root class="shadow-lg">
+			<AlertTriangleIcon />
+			<Alert.Title>{editLinkError ? 'View only' : 'Shared build notice'}</Alert.Title>
+			<Alert.Description>{editLinkError ?? sharingError}</Alert.Description>
+			<div class="col-span-full mt-3">
+				<Button size="sm" variant="outline" onclick={() => { editLinkError = null; sharingError = null; }}>Dismiss</Button>
 			</div>
 		</Alert.Root>
 	</div>
@@ -2286,17 +2345,23 @@
 {/if}
 
 {#if workspaceMode !== 'device' && sharedWorkspaceReady}
-	<div class="shared-tools fixed inset-x-3 bottom-3 z-50 mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-xl border bg-popover/95 p-2.5 text-popover-foreground shadow-xl backdrop-blur">
-		<span class="shared-status">
-			{#if readOnlyWorkspace}<EyeIcon />{:else}<UsersIcon />{/if}
+	<div class="shared-tools fixed inset-x-3 bottom-3 z-50 mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center justify-center gap-2 rounded-xl border bg-popover/95 p-2 text-popover-foreground shadow-lg backdrop-blur">
+		<span class="shared-status" role="status" data-kind={sharingStatus.kind} title={sharingError ?? undefined}>
+			{#if sharingStatus.kind === 'syncing'}<Spinner />
+			{:else if sharingStatus.kind === 'offline'}<WifiOffIcon />
+			{:else if sharingStatus.kind === 'error'}<AlertTriangleIcon />
+			{:else if readOnlyWorkspace}<EyeIcon />
+			{:else}<CircleCheckIcon />{/if}
 			{sharingStatus.label}
 		</span>
-		<span title={displayedBuildTitle} class="shared-title">{displayedBuildTitle}</span>
-		{#if collaborationMode}
+		{#if (liveSyncState === 'error' || liveUpdatesPaused) && !liveConflict && liveSyncState !== 'offline'}
+			<Button size="sm" variant="outline" onclick={retrySharing}>Retry</Button>
+		{/if}
+		{#if collaborationMode && visibleCollaborationParticipants.length && liveSyncState !== 'offline'}
 			<Popover.Root bind:open={collaborationPopoverOpen}>
 				<Popover.Trigger>
 					{#snippet child({ props })}
-						<Button {...props} size="sm" variant="outline" aria-label="Show people in this live build">
+						<Button {...props} size="sm" variant="ghost" aria-label={`Show people in this live build, ${visibleCollaborationParticipants.length} here`}>
 							<UsersIcon data-icon="inline-start" />
 							{visibleCollaborationParticipants.length} here
 						</Button>
@@ -2309,7 +2374,7 @@
 							People here
 						</Popover.Title>
 						<Popover.Description class="text-xs">
-							Editors show the field they are using. Select an active field to reveal it once.
+							Select an editor to jump to the field they’re using.
 						</Popover.Description>
 					</Popover.Header>
 					{#if visibleCollaborationParticipants.length > 0}
@@ -2339,16 +2404,7 @@
 				</Popover.Content>
 			</Popover.Root>
 		{/if}
-		{#if canForkSharedWorkspace}
-			<Button size="sm" onclick={forkCurrentToDrafts}>
-				<GitForkIcon data-icon="inline-start" />
-				Save a copy
-			</Button>
-		{/if}
 		<Button size="sm" variant="outline" onclick={openMyDrafts}><FoldersIcon />My drafts</Button>
-		{#if workspaceMode === 'live-edit'}
-			<Button size="sm" variant="ghost" onclick={() => openBuilds('share')}>Share controls</Button>
-		{/if}
 	</div>
 {/if}
 
@@ -2356,18 +2412,23 @@
 	<div class="fixed inset-x-4 top-4 z-50 mx-auto max-w-xl">
 		<Alert.Root variant="destructive" class="shadow-lg">
 			<AlertTriangleIcon />
-			<Alert.Title>These edits conflict with another editor</Alert.Title>
-			<Alert.Description>{sharingError}</Alert.Description>
+			<Alert.Title>{conflictDetail?.label ?? 'Conflicting edits'}</Alert.Title>
+			<Alert.Description>
+				{#if conflictDetail}
+					<p class="font-medium tabular-nums text-foreground">Your edit {conflictDetail.local} · Shared {conflictDetail.shared}</p>
+				{/if}
+				{sharingError}
+			</Alert.Description>
 			<div class="col-span-full mt-3 flex flex-wrap gap-2">
-				<Button size="sm" variant="outline" onclick={loadSharedConflictVersion}>Load shared version</Button>
-				<Button size="sm" onclick={forkCurrentToDrafts}>Save my edits as a copy</Button>
+				<Button size="sm" variant="outline" onclick={loadSharedConflictVersion}>Use shared version</Button>
+				<Button size="sm" onclick={forkCurrentToDrafts}>Keep a copy</Button>
 			</div>
 		</Alert.Root>
 	</div>
 {/if}
 
-{#if !snapshotFrozenOnly}
-<main id="calculator-workspace" class={{ shared: workspaceMode !== 'device', 'read-only': readOnlyWorkspace }} inert={readOnlyWorkspace && !sharedWorkspaceReady}>
+{#if !snapshotFrozenOnly && (!readOnlyWorkspace || sharedWorkspaceReady)}
+<main id="calculator-workspace" class={{ shared: workspaceMode !== 'device', 'read-only': readOnlyWorkspace }}>
 	<Tooltip.Provider delayDuration={250}>
 		<nav class="tool-rail" aria-label="Calculator tools">
 			<button aria-label="Back to top" class="mascot" onclick={() => scrollToSection('calculator-workspace')}>
@@ -2402,17 +2463,15 @@
 						{/each}
 					</button>
 				{/if}
-				<span class="save-status" role="status">
+				<span class="save-status" role={sharedWorkspaceReady ? undefined : "status"}>
 					{#if sharingStatus.kind === 'saved' || sharingStatus.kind === 'synced'}<CircleCheckIcon />
 					{:else if sharingStatus.kind === 'error'}<AlertTriangleIcon />
 					{:else if sharingStatus.kind === 'read-only'}<EyeIcon />{/if}
 					{sharingStatus.label}
 				</span>
-				{#if !readOnlyWorkspace}
-					<Button class="share-build" aria-label="Share build" aria-haspopup="dialog" aria-expanded={buildsSharingOpen && buildsSharingTab === 'share'} onclick={() => openBuilds('share')}>
-						<Share2Icon /><span>Share</span>
-					</Button>
-				{/if}
+				<Button class="share-build" aria-label="Share build" aria-haspopup="dialog" aria-expanded={buildsSharingOpen && buildsSharingTab === 'share'} onclick={() => openBuilds('share')}>
+					<Share2Icon /><span>Share</span>
+				</Button>
 				<button class="small-screen mobile-menu" aria-label="Calculator preferences" aria-haspopup="dialog" aria-expanded={preferencesOpen} onclick={() => preferencesOpen = true}><MenuIcon /></button>
 			</div>
 		</header>
@@ -2437,10 +2496,10 @@
 								<span title={displayedBuildTitle}>{displayedBuildTitle}</span><ChevronDownIcon />
 							</Menu.Trigger>
 							<PocketMenu align="start" class="w-64">
+								<Menu.Item id="rename-build" onSelect={() => startTitleEdit('rename')}>
+									<PencilIcon /> Rename build
+								</Menu.Item>
 								{#if workspaceMode === 'device'}
-									<Menu.Item id="rename-build" onSelect={() => startTitleEdit('rename')}>
-										<PencilIcon /> Rename build
-									</Menu.Item>
 									<Menu.Item onSelect={() => startTitleEdit('new')}><PlusIcon /> New build</Menu.Item>
 								{/if}
 								<Menu.Item onSelect={() => openBuilds('drafts')}>
@@ -2471,8 +2530,13 @@
 							</PocketMenu>
 						</Menu.Root>
 					</h1>
-					<Button variant="outline" class="copy-build" aria-label="Duplicate build" onclick={copyCurrent}>
-						<CopyIcon /><span class="desktop-copy">Duplicate build</span><span class="small-screen">Copy</span>
+				{/if}
+				{#if workspaceMode === 'device' || canForkSharedWorkspace}
+					<Button variant={readOnlyWorkspace ? 'default' : 'outline'} class="copy-build"
+						aria-label={sharedWorkspaceReady ? 'Save a copy' : 'Duplicate build'} onclick={copyCurrent}>
+						{#if sharedWorkspaceReady}<GitForkIcon />{:else}<CopyIcon />{/if}
+						<span class="desktop-copy">{sharedWorkspaceReady ? 'Save a copy' : 'Duplicate build'}</span>
+						<span class="small-screen">{sharedWorkspaceReady ? 'Save a copy' : 'Copy'}</span>
 					</Button>
 				{/if}
 			</div>
@@ -2882,8 +2946,8 @@
 	onDuplicateBuild={duplicateDeviceBuild}
 	onDeleteBuild={deleteDeviceBuild}
 	onResetBuild={resetDeviceBuild}
-	onCreateSnapshot={createSnapshotLink}
-	onCreateLiveShare={readOnlyWorkspace ? undefined : createCurrentLiveShare}
+	onCreateSnapshot={readOnlyWorkspace && !canForkSharedWorkspace ? undefined : createSnapshotLink}
+	onCreateLiveShare={workspaceMode === 'device' ? createCurrentLiveShare : undefined}
 	onPinLiveShare={pinCurrentLiveShare}
 	onRotateEditLink={rotateCurrentEditLink}
 	onStopLiveShare={stopCurrentLiveShare}
@@ -2895,23 +2959,24 @@
 	onRevealRecoveryPhrase={jazzAuth.configured ? revealRecoveryPhrase : undefined}
 	onRestoreIdentity={jazzAuth.configured ? restoreLiveShareIdentity : undefined}
 	onAcknowledgeRecoveryPhrase={acknowledgeRecoveryPhrase}
-	onForkToDrafts={forkCurrentToDrafts}
-	onOpenDrafts={openMyDrafts}
+	onForkToDrafts={canForkSharedWorkspace ? forkCurrentToDrafts : undefined}
+	onOpenDrafts={readOnlyWorkspace ? openMyDrafts : undefined}
 	onRetry={retryPersistence}
 />
 
-<AlertDialog.Root bind:open={editLinkConfirmOpen} onOpenChange={handleEditLinkDialogChange}>
+<AlertDialog.Root bind:open={() => editLinkConfirmOpen, handleEditLinkDialogChange}>
 	<AlertDialog.Content>
 		<AlertDialog.Header>
 			<AlertDialog.Title>Edit shared build?</AlertDialog.Title>
 			<AlertDialog.Description>
-				Changes will sync to everyone using this live build. You can save a separate copy on this device at any time.
+				Your edits to “{displayedBuildTitle}” will be visible to everyone with the link. Choose View only to explore it or save a private copy.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
+		{#if editLinkError}<p role="alert" class="text-sm text-destructive">{editLinkError}</p>{/if}
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel onclick={declineEditLink}>View only</AlertDialog.Cancel>
-			<Button disabled={liveSyncState === 'syncing'} onclick={acceptEditLink}>
-				{liveSyncState === 'syncing' ? 'Opening…' : 'Open for editing'}
+			<AlertDialog.Cancel disabled={acceptingEdit}>View only</AlertDialog.Cancel>
+			<Button disabled={acceptingEdit} onclick={acceptEditLink}>
+				{acceptingEdit ? 'Opening…' : 'Open for editing'}
 			</Button>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

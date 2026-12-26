@@ -1,5 +1,5 @@
 import { createContext } from 'svelte';
-import { createJazzClient, type JazzClient, type JazzSession } from 'jazz-tools/svelte';
+import type { JazzClient, JazzSession } from 'jazz-tools/svelte';
 import { JAZZ_BASE_PATH } from './jazz-runtime-config.js';
 
 export type LiveBuildSession = JazzSession<JazzClient>;
@@ -28,6 +28,7 @@ export async function openLiveBuildSession(
 	// The alpha SDK stored the same 32 bytes without the device key's version prefix.
 	// Import them before issuing a request so an existing owner never appears as a viewer.
 	const previousKey = storage.getItem('jazz-auth-secret');
+	const { createJazzClient } = await import('jazz-tools/svelte');
 	const session = await createJazzClient({
 		serverUrl: JAZZ_BASE_PATH,
 		// Use the same audience for sync and the HTTP API across browser restarts.

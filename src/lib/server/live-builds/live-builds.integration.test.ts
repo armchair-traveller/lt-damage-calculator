@@ -5,6 +5,7 @@ import { createSnapshotEnvelope } from '#lib/calculator/snapshot-codec.js';
 import { app } from '#lib/jazz.generated.js';
 
 import { requireLiveBuildActor } from './auth.js';
+import * as envelope from './envelope.js';
 import * as context from './jazz-context.js';
 import { createDeviceRequest, useTestJazz } from './test-jazz.js';
 import { LiveBuildError } from './errors.js';
@@ -146,7 +147,7 @@ describe('Jazz-backed live build lifecycle', () => {
 		await deleteLiveBuild(second.build.publicSlug, creator);
 	}, 40_000);
 
-	it('recovers creator-owned builds without exposing editor access or internal fields', async () => {
+	it('recovers creator-owned builds without exposing editor access or internal fields', async ({ onTestFinished }) => {
 		// The alpha.53 API stored this synthetic key's identity as creator_id.
 		const deviceKey = `jazz-auth-v1:${Buffer.alloc(32, 21).toString('base64url')}`;
 		const creator = await requireLiveBuildActor(await createDeviceRequest({ deviceKey }));
@@ -156,11 +157,14 @@ describe('Jazz-backed live build lifecycle', () => {
 			title: 'Recoverable setup',
 			state: createDefaultState()
 		});
+		const decode = vi.spyOn(envelope, 'decodeStoredEnvelope');
+		onTestFinished(() => decode.mockRestore());
 		const created = await createLiveBuild(
 			creator,
 			{ title: 'Recoverable setup', snapshot },
 			ORIGIN
 		);
+		expect(decode).not.toHaveBeenCalled();
 
 		await expect(
 			redeemLiveBuildEdit(created.build.publicSlug, editor, {
@@ -194,14 +198,41 @@ describe('Jazz-backed live build lifecycle', () => {
 		const attached = await getLiveBuild(recovered.builds[0].publicSlug, restored);
 		expect(attached).toEqual(created.build);
 		const attackBefore = attached.snapshot.state.stats.attack[0];
+		decode.mockClear();
 		const patched = await patchLiveBuild(attached.publicSlug, restored, {
 			baseRevision: attached.revision,
 			changes: [{ path: '/state/stats/attack/0', before: attackBefore, after: '54321' }]
 		});
 		expect(patched).toMatchObject({ revision: 2, role: 'creator' });
 		expect(patched.snapshot.state.stats.attack[0]).toBe('54321');
+		expect(decode).toHaveBeenCalledTimes(1);
+		await expect(getLiveBuild(attached.publicSlug, restored)).resolves.toEqual(patched);
 
 		await deleteLiveBuild(created.build.publicSlug, creator);
+	}, 40_000);
+
+	it('preserves 120-character local titles and validates renames before normalization', async () => {
+		const creator = await actor();
+		const title = 'A'.repeat(120);
+		const snapshot = createSnapshotEnvelope({ title, state: createDefaultState() });
+		await expect(createLiveBuild(creator, { title: title + '!', snapshot }, ORIGIN))
+			.rejects.toMatchObject({ status: 400, code: 'bad_request' });
+		const { build } = await createLiveBuild(creator, { title, snapshot }, ORIGIN);
+		expect(build.title).toBe(title);
+		expect(build.snapshot.title).toBe(title);
+
+		const rename = (after: string) => patchLiveBuild(build.publicSlug, creator, {
+			baseRevision: build.revision,
+			changes: [{ path: '/title', before: title, after }]
+		});
+		await expect(rename(title + '!')).rejects.toMatchObject({ status: 400, code: 'bad_request' });
+		await expect(rename('  ')).rejects.toMatchObject({ status: 400, code: 'bad_request' });
+		await expect(rename(` ${title} `)).resolves.toEqual(build);
+		const nextTitle = 'B'.repeat(120);
+		const renamed = await rename(nextTitle);
+		expect(renamed).toMatchObject({ title: nextTitle, revision: 2, snapshot: { title: nextTitle } });
+		await expect(getLiveBuild(build.publicSlug, creator)).resolves.toEqual(renamed);
+		await deleteLiveBuild(build.publicSlug, creator);
 	}, 40_000);
 
 	it('creates, grants, patches, rotates, pins and stops a live build', async () => {
@@ -210,7 +241,7 @@ describe('Jazz-backed live build lifecycle', () => {
 		const snapshot = createSnapshotEnvelope({ title: 'Raid setup', state: createDefaultState() });
 		const created = await createLiveBuild(creator, { title: 'Raid setup', snapshot }, ORIGIN);
 
-		expect(created.build.role).toBe('creator');
+		expect(created.build).toMatchObject({ role: 'creator', editGeneration: 1 });
 		await expect(pinLiveBuild(created.build.publicSlug, creator, { pinned: false }))
 			.resolves.toMatchObject({ pinned: false, revision: 1 });
 		expect(created.links.viewUrl).toContain(`#share=${created.build.publicSlug}`);
@@ -220,10 +251,19 @@ describe('Jazz-backed live build lifecycle', () => {
 			editSecret: created.editSecret
 		});
 		expect(redeemed.role).toBe('editor');
+		expect(redeemed.build.editGeneration).toBe(1);
 		const repository = await JazzLiveBuildRepository.open(creator);
 		const storedBuild = await repository.findBuildBySlug(created.build.publicSlug);
 		expect(storedBuild).not.toBeNull();
-		expect(await repository.listEditors(storedBuild!.id)).toHaveLength(1);
+		const grants = await repository.listEditors(storedBuild!.id);
+		expect(grants).toHaveLength(1);
+		await expect(
+			redeemLiveBuildEdit(created.build.publicSlug, editor, { editSecret: 'invalid' })
+		).rejects.toMatchObject({ status: 403, code: 'forbidden' });
+		await expect(
+			redeemLiveBuildEdit(created.build.publicSlug, editor, { editSecret: created.editSecret })
+		).resolves.toEqual(redeemed);
+		expect(await repository.listEditors(storedBuild!.id)).toEqual(grants);
 		expect(await repository.listCapabilities(storedBuild!.id)).toHaveLength(1);
 		const backendDb = await context.getLiveBuildDb();
 		await backendDb
@@ -256,6 +296,11 @@ describe('Jazz-backed live build lifecycle', () => {
 
 		const rotated = await rotateLiveBuildEditLink(created.build.publicSlug, creator, ORIGIN);
 		expect(rotated.editSecret).not.toBe(created.editSecret);
+		expect(rotated.build).toMatchObject({ editGeneration: 2, revision: 2 });
+		await expect(getLiveBuild(created.build.publicSlug, editor)).resolves.toMatchObject({
+			role: 'viewer',
+			editGeneration: 2
+		});
 		expect(await repository.listEditors(storedBuild!.id)).toEqual([]);
 		const rotatedCapabilities = await repository.listCapabilities(storedBuild!.id);
 		expect(rotatedCapabilities).toHaveLength(1);
@@ -371,6 +416,10 @@ describe('Jazz-backed live build lifecycle', () => {
 		const snapshot = createSnapshotEnvelope({ title: 'Temporary', state: createDefaultState() });
 		const oldNow = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
 		const created = await createLiveBuild(creator, { title: 'Temporary', snapshot }, ORIGIN, oldNow);
+		const repository = await JazzLiveBuildRepository.open(creator);
+		const stored = await repository.findBuildBySlug(created.build.publicSlug);
+		const expired = await repository.findExpiredBuilds(new Date(), 50);
+		expect(expired).toContainEqual({ id: stored!.id });
 		const result = await cleanupExpiredLiveBuilds(new Date());
 		expect(result.deleted).toBeGreaterThanOrEqual(1);
 		await expect(getLiveBuild(created.build.publicSlug, null)).rejects.toMatchObject({

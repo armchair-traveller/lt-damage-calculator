@@ -875,7 +875,6 @@ input:placeholder-shown ~ .suffix { color: var(--quiet); font-weight: 445; }
 .stat-cell input[readonly] { cursor: default; }
 @media (max-width: 53rem) {
 	#calculator-workspace.shared .tool-rail { display: none; }
-	#calculator-workspace.shared { padding-bottom: 11rem; }
 	.long-preset #class-preset .class-name { flex-direction: column; gap: 0; align-items: flex-start; line-height: 1.2; }
 	.class-name > span { max-width: 100%; }
 	.class-name > small::before,.class-name > small::after { content: none; }

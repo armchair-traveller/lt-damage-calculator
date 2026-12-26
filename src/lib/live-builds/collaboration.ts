@@ -7,6 +7,8 @@ import {
 
 export const COLLABORATION_HEARTBEAT_MS = 20_000;
 export const COLLABORATION_STALE_AFTER_MS = 45_000;
+const TARGET_SETTLE_MS = 100;
+const PRESENCE_RETRY_MS = 5_000;
 
 export const COLLABORATION_PANELS = ['base', 'a', 'b'] as const;
 export const COLLABORATION_STAT_VALUES = ['flat', 'percent'] as const;
@@ -55,6 +57,82 @@ export type CollaborationPresenceRecord = {
 	lastSeenAt: unknown;
 	$updatedAt?: unknown;
 };
+
+type Activity = Pick<CollaborationParticipant, 'mode' | 'target'>;
+type PresenceWrite = Activity & { lastSeenAt: Date };
+type PresenceStore = {
+	insert: (values: PresenceWrite) => { id: string; confirmed: Promise<unknown> };
+	update: (id: string, values: PresenceWrite) => Promise<unknown>;
+	remove: (id: string) => Promise<unknown>;
+};
+
+// Share one timer between focus changes and heartbeats. Keep only the latest
+// activity while a write is in flight, even if the network is slow.
+export function startCollaborationPresence(initial: Activity, store: PresenceStore) {
+	let latest = initial;
+	let sent = initial;
+	let id: string | undefined;
+	let timer: ReturnType<typeof setTimeout>;
+	let heartbeatAt = 0;
+	let pending = false;
+	let stopped = false;
+
+	function schedule() {
+		clearTimeout(timer);
+		let delay = heartbeatAt - Date.now();
+		if (latest.mode !== sent.mode) delay = 0;
+		else if (latest.target !== sent.target) delay = Math.min(TARGET_SETTLE_MS, delay);
+		timer = setTimeout(publish, Math.max(0, delay));
+	}
+
+	async function leave(rowId: string) {
+		try {
+			await store.remove(rowId);
+		} catch {
+			// Ending sharing or rotating a link may have already removed this row.
+		}
+	}
+
+	async function publish() {
+		pending = true;
+		sent = latest;
+		const values = { ...sent, lastSeenAt: new Date() };
+		heartbeatAt = values.lastSeenAt.getTime() + COLLABORATION_HEARTBEAT_MS;
+		const previousId = id;
+		try {
+			if (previousId) {
+				await store.update(previousId, values);
+			} else {
+				const row = store.insert(values);
+				id = row.id;
+				await row.confirmed;
+			}
+		} catch {
+			// A rejected insert or an expired row must be able to rejoin.
+			if (stopped) return;
+			if (previousId) void leave(previousId);
+			id = undefined;
+			timer = setTimeout(publish, PRESENCE_RETRY_MS);
+			return;
+		}
+		pending = false;
+		if (!stopped) schedule();
+	}
+
+	void publish();
+	return {
+		change(activity: Activity) {
+			latest = activity;
+			if (!stopped && !pending) schedule();
+		},
+		stop() {
+			if (stopped) return;
+			stopped = true;
+			clearTimeout(timer);
+			if (id) void leave(id);
+		}
+	};
+}
 
 export type AggregateCollaborationParticipantsOptions = {
 	slug: string;
@@ -240,9 +318,10 @@ export function collaborationColor(slug: string, userId: string) {
 export function aggregateCollaborationParticipants(
 	rows: readonly CollaborationPresenceRecord[],
 	options: AggregateCollaborationParticipantsOptions
-): CollaborationParticipant[] {
+) {
 	const now = options.now ?? Date.now();
 	const staleAfterMs = options.staleAfterMs ?? COLLABORATION_STALE_AFTER_MS;
+	let expiresAt = Infinity;
 	const newestRowsByUser = new Map<
 		string,
 		Array<{ row: CollaborationPresenceRecord; lastSeenAt: number }>
@@ -263,6 +342,8 @@ export function aggregateCollaborationParticipants(
 			continue;
 		}
 
+		// An older editor tab can expire before a newer viewer tab for the same identity.
+		expiresAt = Math.min(expiresAt, lastSeenAt + staleAfterMs + 1);
 		const userRows = newestRowsByUser.get(row.user_id) ?? [];
 		userRows.push({ row, lastSeenAt });
 		newestRowsByUser.set(row.user_id, userRows);
@@ -297,10 +378,32 @@ export function aggregateCollaborationParticipants(
 		};
 	});
 
-	return participants.sort(
+	participants.sort(
 		(left, right) =>
 			Number(right.isSelf) - Number(left.isSelf) ||
 			Number(right.mode === 'edit') - Number(left.mode === 'edit') ||
 			left.alias.localeCompare(right.alias)
 	);
+	return { participants, expiresAt };
+}
+
+// A heartbeat only renews the expiry timer. The workbench needs to update
+// its field indicators only when a participant's displayed activity changes.
+export function sameCollaborationActivity(
+	previous: readonly CollaborationParticipant[],
+	current: readonly CollaborationParticipant[]
+) {
+	if (previous.length !== current.length) return false;
+	return current.every((person, index) => {
+		const last = previous[index]!;
+		return (
+			person.id === last.id &&
+			person.role === last.role &&
+			person.mode === last.mode &&
+			person.target === last.target &&
+			person.isSelf === last.isSelf &&
+			person.alias === last.alias &&
+			person.color === last.color
+		);
+	});
 }

@@ -150,34 +150,31 @@
 .menu-gems svg { width: .76rem; height: .76rem; }
 .pocket-menu .menu-caption:has(span) { display: flex; justify-content: space-between; }
 
-.shared-status, .shared-title {
+.shared-status {
 	display: flex;
 	align-items: center;
 	gap: .4rem;
 	padding-inline: .4rem;
 	font-size: .81rem;
 	font-weight: 560;
-}
-.shared-status { color: var(--muted-foreground); }
-.shared-status svg { width: 1rem; height: 1rem; }
-.shared-title {
-	display: block;
-	max-width: 14rem;
-	overflow: hidden;
+	color: var(--muted-foreground);
 	white-space: nowrap;
-	text-overflow: ellipsis;
-	font: 700 1rem var(--font-display);
-	letter-spacing: -.02em;
 }
+.shared-status svg { width: 1rem; height: 1rem; }
+.shared-status[data-kind=synced] svg { color: light-dark(#23815d, #65e6ad); }
+.shared-status[data-kind=error] { color: var(--destructive); }
 body:has(.edit-bar) .shared-tools { visibility: hidden; }
 @media (max-width: 40rem) {
 	.shared-tools {
-		width: fit-content;
+		gap: .25rem;
+		padding: .38rem;
 		bottom: max(.65rem, env(safe-area-inset-bottom));
 	}
-	.shared-tools .shared-title { display: none; }
-	.shared-status { width: 100%; justify-content: center; }
-	.shared-tools [data-slot=button] { font-size: .8125rem; }
+	.shared-tools button { font-size: .8125rem; padding-inline: .5rem; }
+}
+@media (max-width: 23rem) {
+	.shared-tools button svg { display: none; }
+	.shared-status { padding-inline: .2rem; font-size: .75rem; }
 }
 .snapshot-card { overflow: hidden; }
 .snapshot-card::before {

@@ -5,12 +5,13 @@ import {
 	parseStoredState,
 	type CalculatorState
 } from './model.ts';
+import { MAX_LIVE_BUILD_TITLE_LENGTH } from '../live-builds/contracts.ts';
 
 export const LOCAL_BUILD_LIBRARY_KEY = 'ltdc:library:v1';
 export const LOCAL_BUILD_LIBRARY_VERSION = 1 as const;
 export const LOCAL_BUILD_BACKUP_FORMAT = 'ltdc-build-library' as const;
 export const DEFAULT_LOCAL_BUILD_NAME = 'Untitled build';
-export const MAX_LOCAL_BUILD_NAME_LENGTH = 120;
+export const MAX_LOCAL_BUILD_NAME_LENGTH = MAX_LIVE_BUILD_TITLE_LENGTH;
 
 export const LEGACY_LOCAL_BUILD_KEYS = [
 	'ltdcStats',
@@ -23,7 +24,9 @@ export const LEGACY_LOCAL_BUILD_KEYS = [
 export type LocalBuildLiveShare = {
 	publicSlug: string;
 	editSecret?: string;
+	editGeneration?: number;
 	revision: number;
+	lastSyncedTitle?: string;
 	lastSyncedState?: CalculatorState;
 };
 
@@ -204,7 +207,11 @@ function normalizeLiveShare(value: unknown): LocalBuildLiveShare | undefined {
 	return {
 		publicSlug,
 		...(editSecret ? { editSecret } : {}),
+		...(Number.isSafeInteger(value.editGeneration) ? { editGeneration: Number(value.editGeneration) } : {}),
 		revision,
+		...(typeof value.lastSyncedTitle === 'string'
+			? { lastSyncedTitle: normalizeLocalBuildName(value.lastSyncedTitle) }
+			: {}),
 		...(lastSyncedState ? { lastSyncedState } : {})
 	};
 }
@@ -338,7 +345,7 @@ export function parseLocalBuildLibrary(
 }
 
 export function serializeLocalBuildLibrary(library: LocalBuildLibrary): string {
-	return JSON.stringify(normalizeLocalBuildLibrary(library), null, 2);
+	return JSON.stringify(normalizeLocalBuildLibrary(library));
 }
 
 export function getActiveLocalBuild(library: LocalBuildLibrary): LocalBuild {
@@ -412,6 +419,7 @@ export function attachRecoveredLiveShare(
 		{
 			publicSlug: input.publicSlug,
 			revision: input.revision,
+			lastSyncedTitle: input.name,
 			lastSyncedState: input.state
 		},
 		runtime

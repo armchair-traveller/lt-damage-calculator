@@ -73,9 +73,11 @@ export class JazzLiveBuildRepository {
 		buildId: string,
 		userId: string,
 		generation: number
-	): Promise<LiveBuildEditor | null> {
+	): Promise<Pick<LiveBuildEditor, 'id'> | null> {
 		return this.db.one(
-			app.liveBuildEditors.where({ build_id: buildId, user_id: userId, generation, revoked: false }),
+			app.liveBuildEditors
+				.where({ build_id: buildId, user_id: userId, generation, revoked: false })
+				.select('id'),
 			READ_OPTIONS
 		);
 	}
@@ -94,34 +96,40 @@ export class JazzLiveBuildRepository {
 		);
 	}
 
-	async listPresence(buildId: string): Promise<LiveBuildPresence[]> {
-		return this.db.all(app.liveBuildPresence.where({ build_id: buildId }), READ_OPTIONS);
+	async listPresence(buildId: string): Promise<Pick<LiveBuildPresence, 'id'>[]> {
+		return this.db.all(app.liveBuildPresence.where({ build_id: buildId }).select('id'), READ_OPTIONS);
 	}
 
 	async findStalePresence(
 		staleBefore: Date,
 		limit: number,
 		offset = 0
-	): Promise<LiveBuildPresence[]> {
+	): Promise<Pick<LiveBuildPresence, 'id'>[]> {
 		return this.db.all(
 			app.liveBuildPresence
 				.where({ $updatedAt: { lt: staleBefore } })
 				.orderBy('$updatedAt', 'asc')
 				.orderBy('id', 'asc')
 				.limit(limit)
-				.offset(offset),
+				.offset(offset)
+				.select('id'),
 			READ_OPTIONS
 		);
 	}
 
-	async findExpiredBuilds(now: Date, limit: number, offset = 0): Promise<LiveBuild[]> {
+	async findExpiredBuilds(
+		now: Date,
+		limit: number,
+		offset = 0
+	): Promise<Pick<LiveBuild, 'id'>[]> {
 		return this.db.all(
 			app.liveBuilds
 				.where({ pinned: false, expiresAt: { lte: now } })
 				.orderBy('expiresAt', 'asc')
 				.orderBy('id', 'asc')
 				.limit(limit)
-				.offset(offset),
+				.offset(offset)
+				.select('id'),
 			READ_OPTIONS
 		);
 	}
@@ -197,14 +205,18 @@ export class LiveBuildTransaction extends JazzLiveBuildRepository {
 		this.updateBuild(build.id, { editGeneration: generation });
 	}
 
-	async deleteBuildAndChildren(build: LiveBuild): Promise<void> {
-		await this.deleteChildren(build.id);
-		this.tx.delete(app.liveBuilds, build.id);
+	async findBuildRetention(id: string): Promise<Pick<LiveBuild, 'pinned' | 'expiresAt'> | null> {
+		return this.tx.one(app.liveBuilds.where({ id }).select('pinned', 'expiresAt'), READ_OPTIONS);
+	}
+
+	async deleteBuildAndChildren(buildId: string): Promise<void> {
+		await this.deleteChildren(buildId);
+		this.tx.delete(app.liveBuilds, buildId);
 	}
 
 	async deleteStalePresence(presenceId: string, staleBefore: Date): Promise<boolean> {
 		const stale = await this.tx.one(
-			app.liveBuildPresence.where({ id: presenceId, $updatedAt: { lt: staleBefore } }),
+			app.liveBuildPresence.where({ id: presenceId, $updatedAt: { lt: staleBefore } }).select('id'),
 			READ_OPTIONS
 		);
 		if (!stale) return false;

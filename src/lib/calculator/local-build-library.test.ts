@@ -122,6 +122,8 @@ describe('local build library', () => {
 		const shared = updateLocalBuildLiveShare(library, 'a', {
 			publicSlug: 'share-1',
 			editSecret: 'secret-1',
+			editGeneration: 2,
+			lastSyncedTitle: 'Previous title',
 			revision: 4,
 			lastSyncedState: syncedState
 		});
