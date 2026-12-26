@@ -1,0 +1,266 @@
+{
+  "liveBuildEditCapabilities": {
+    "columns": [
+      {
+        "column_type": {
+          "type": "Uuid"
+        },
+        "name": "build_id",
+        "nullable": false,
+        "references": "liveBuilds"
+      },
+      {
+        "column_type": {
+          "type": "Integer"
+        },
+        "name": "generation",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "secretHash",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Boolean"
+        },
+        "name": "revoked",
+        "nullable": false
+      }
+    ],
+    "indexed_columns": [
+      "build_id",
+      "generation",
+      "revoked"
+    ],
+    "relations": {
+      "build": {
+        "kind": "forward",
+        "table": "liveBuilds",
+        "column": "build_id"
+      }
+    }
+  },
+  "liveBuildEditors": {
+    "columns": [
+      {
+        "column_type": {
+          "type": "Uuid"
+        },
+        "name": "build_id",
+        "nullable": false,
+        "references": "liveBuilds"
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "user_id",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Integer"
+        },
+        "name": "generation",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Boolean"
+        },
+        "name": "revoked",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Timestamp"
+        },
+        "name": "redeemedAt",
+        "nullable": false
+      }
+    ],
+    "indexed_columns": [
+      "build_id",
+      "user_id",
+      "generation",
+      "revoked"
+    ],
+    "relations": {
+      "build": {
+        "kind": "forward",
+        "table": "liveBuilds",
+        "column": "build_id"
+      }
+    }
+  },
+  "liveBuildPresence": {
+    "columns": [
+      {
+        "column_type": {
+          "type": "Uuid"
+        },
+        "name": "build_id",
+        "nullable": false,
+        "references": "liveBuilds"
+      },
+      {
+        "column_type": {
+          "type": "Integer"
+        },
+        "name": "generation",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "user_id",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "session_id",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Enum",
+          "variants": [
+            "edit",
+            "view"
+          ]
+        },
+        "name": "mode",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "target",
+        "nullable": true
+      },
+      {
+        "column_type": {
+          "type": "Boolean"
+        },
+        "name": "visible",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Timestamp"
+        },
+        "name": "lastSeenAt",
+        "nullable": false
+      }
+    ],
+    "indexed_columns": [
+      "build_id",
+      "generation",
+      "user_id",
+      "session_id",
+      "lastSeenAt"
+    ],
+    "relations": {
+      "build": {
+        "kind": "forward",
+        "table": "liveBuilds",
+        "column": "build_id"
+      }
+    }
+  },
+  "liveBuilds": {
+    "columns": [
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "publicSlug",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "title",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "creator_id",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Bytea"
+        },
+        "name": "envelope",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Integer"
+        },
+        "name": "stateVersion",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Text"
+        },
+        "name": "formulaRevision",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Integer"
+        },
+        "name": "revision",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Integer"
+        },
+        "name": "editGeneration",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Boolean"
+        },
+        "name": "pinned",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Timestamp"
+        },
+        "name": "lastEditedAt",
+        "nullable": false
+      },
+      {
+        "column_type": {
+          "type": "Timestamp"
+        },
+        "name": "expiresAt",
+        "nullable": true
+      }
+    ],
+    "indexed_columns": [
+      "publicSlug",
+      "creator_id",
+      "expiresAt",
+      "pinned"
+    ]
+  }
+}

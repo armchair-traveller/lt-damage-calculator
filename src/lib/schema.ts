@@ -46,7 +46,8 @@ export const schema = s.defineSchema({
 				generation: s.int(),
 				user_id: s.string(),
 				session_id: s.string(),
-				mode: s.enum('view', 'edit'),
+				// Alpha sorted enum variants on disk. Beta assigns values in declaration order.
+				mode: s.enum('edit', 'view'),
 				target: s.string().optional(),
 				visible: s.boolean(),
 				lastSeenAt: s.timestamp()

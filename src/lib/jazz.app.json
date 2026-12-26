@@ -2,7 +2,7 @@
   "$schema": "https://jazz.tools/schemas/jazz.app.v1.json",
   "$generated": {
     "by": "jazz-tools generate from schema.ts — edit the TypeScript, not this file",
-    "sha256": "3404166c0bc66ffd37aa5ae6bd6adbc196aae62e7b9f2b8312cdebf1f1607bce"
+    "sha256": "34aafe87de6e7ba6854687e87c0c16aaff14c9e06de603b2c7add54bf6c162a2"
   },
   "tables": {
     "liveBuildEditCapabilities": {
@@ -32,7 +32,7 @@
         "generation": "int",
         "user_id": "string",
         "session_id": "string",
-        "mode": { "enum": ["view", "edit"] },
+        "mode": { "enum": ["edit", "view"] },
         "target": "string?",
         "visible": "boolean",
         "lastSeenAt": "timestamp"
