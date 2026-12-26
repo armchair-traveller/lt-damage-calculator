@@ -1,0 +1,7 @@
+interface:
+  display_name: "Stats"
+  short_description: "Compare stat changes against your saved build"
+  default_prompt: "Use $stats to see how these bonuses affect my damage."
+
+policy:
+  allow_implicit_invocation: false

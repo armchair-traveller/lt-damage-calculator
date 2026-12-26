@@ -1,11 +1,11 @@
 ---
-name: gear-check
-description: Compare gear and stat changes from screenshots or shorthand against a saved build, or update that build.
+name: stats
+description: Compare stat changes, find equivalent bonuses, or update a saved build from screenshots, plain language, or shorthand.
 ---
 
-# Gear Check
+# Stats
 
-Help the player decide what to equip. Read screenshots directly and calculate with `./lt` from the repo root. A clear comparison takes one command. The CLI loads the active build and any named slot automatically. Use `--build NAME` for another character.
+Show how stat changes from any source affect the player's damage. Read screenshots directly and calculate with `./lt` from the repo root. A clear comparison takes one command. The CLI loads the active build and any named slot automatically. Use `--build NAME` for another character.
 
 ```sh
 ./lt compare '{"options":{"A":{"cdmg":"50%"},"B":{"atk":"5%"}}}'
@@ -13,7 +13,7 @@ Help the player decide what to equip. Read screenshots directly and calculate wi
 ./lt equiv '{"cdmg":100}'
 ```
 
-**Choose the baseline.** Use `options` alone for extra rolls or signed net changes. For replacements, pass complete items with `slot`. The CLI subtracts the recorded item or the top-level `current` you supply if the worn item is shown. If neither is available, ask for the worn lines or net change. For character panels use [sheet totals](references/builds.md).
+**Choose the baseline.** Use `options` alone for extra bonuses or signed net changes. For a passive or progression upgrade, count only the gain over the current level. For gear replacements, pass complete items with `slot`. The CLI subtracts the recorded item or the top-level `current` you supply if the worn item is shown. If neither is available, ask for the worn lines or net change. For character panels use [sheet totals](references/builds.md).
 
 **Preserve tooltip wording.** Pass signs, percent symbols, levels and Final qualifiers through to the parser. Sum repeated contributions to the same component once. Check `comparison.options` against the source.
 

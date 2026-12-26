@@ -1,7 +1,0 @@
-interface:
-  display_name: "Gear Check"
-  short_description: "Compare gear and stats against your saved build"
-  default_prompt: "Use $gear-check to compare these rolls for my current build."
-
-policy:
-  allow_implicit_invocation: false

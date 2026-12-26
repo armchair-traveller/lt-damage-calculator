@@ -1,6 +1,8 @@
 # LaTale CLI and Codex skill
 
-In Codex, use [`$gear-check`](../.agents/skills/gear-check/SKILL.md) with a screenshot or a question like “50 CDMG or 5% ATK?” The agent reads the picture and runs the calculator. The CLI accepts structured data and works offline with Node 24, without a dev server or API key. Run the examples from the repository root.
+In Codex, use [`$stats`](../.agents/skills/stats/SKILL.md) with a screenshot of a passive, buff, gear roll, or other stat bonus. You can also ask in plain language, like “My passive goes from 20 to 70 CDMG. Is that better than gaining 5% ATK?” The agent compares the changes against your saved build.
+
+The CLI accepts structured data and works offline with Node 24, without a dev server or API key. Run the examples from the repository root.
 
 ```sh
 ./lt help
